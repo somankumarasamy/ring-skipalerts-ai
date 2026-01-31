@@ -1,0 +1,7 @@
+{
+  "name": "SkipAlerts AI",
+  "description": "Multi-agent home monitoring system powered by the MissedIt Engine. Detects anomalies in routines using video and sensor fusion.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}

@@ -1,0 +1,147 @@
+import React from 'react';
+import { LayoutDashboard, Terminal, Webcam, Power, Cpu } from 'lucide-react';
+import CameraCard from './CameraCard';
+import SensorCard from './SensorCard';
+import LiveCameraFeed from './LiveCameraFeed';
+import { CameraConfig, SystemLog } from '../types';
+
+interface LiveMonitorProps {
+  cameras: CameraConfig[];
+  logs: SystemLog[];
+  isWebcamMode: boolean;
+  isMonitoring: boolean;
+  onToggleWebcam: () => void;
+  onToggleMonitoring: () => void;
+  onFrameCaptured: (base64: string) => void;
+  logsEndRef: React.RefObject<HTMLDivElement>;
+}
+
+const LiveMonitor: React.FC<LiveMonitorProps> = ({
+  cameras,
+  logs,
+  isWebcamMode,
+  isMonitoring,
+  onToggleWebcam,
+  onToggleMonitoring,
+  onFrameCaptured,
+  logsEndRef
+}) => {
+  return (
+    <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full overflow-hidden">
+        {/* Cameras Section */}
+        <div className="lg:col-span-2 space-y-4 flex flex-col h-full overflow-y-auto pr-2">
+            <div className="flex items-center justify-between shrink-0">
+                <h2 className="text-lg font-semibold flex items-center gap-2 text-slate-200">
+                    <LayoutDashboard size={18} className="text-blue-400"/> Live Feeds
+                </h2>
+                
+                <div className="flex items-center gap-2">
+                    {isWebcamMode && (
+                        <button
+                            onClick={onToggleMonitoring}
+                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                                isMonitoring 
+                                    ? 'bg-red-900/30 border-red-500/50 text-red-300 hover:bg-red-900/50' 
+                                    : 'bg-green-900/30 border-green-500/50 text-green-300 hover:bg-green-900/50'
+                            }`}
+                        >
+                            <Power size={14} />
+                            {isMonitoring ? 'Stop Monitoring' : 'Start Monitoring'}
+                        </button>
+                    )}
+                    <button 
+                        onClick={onToggleWebcam}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                            isWebcamMode 
+                                ? 'bg-blue-600 border-blue-500 text-white' 
+                                : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
+                        }`}
+                    >
+                        <Webcam size={14} />
+                        {isWebcamMode ? 'Disable Webcam' : 'Connect Webcam'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+                {/* Camera 1 - Toggles between Static and Live */}
+                <div className="aspect-video">
+                    {isWebcamMode ? (
+                        <LiveCameraFeed 
+                            isMonitoring={isMonitoring}
+                            captureIntervalMs={10000} // Capture every 10 seconds
+                            onFrameCaptured={onFrameCaptured}
+                        />
+                    ) : (
+                        <CameraCard camera={cameras[0]} />
+                    )}
+                </div>
+
+                {/* Other Cameras */}
+                {cameras.slice(1).map(cam => (
+                    <div key={cam.id} className="aspect-video">
+                        <CameraCard camera={cam} />
+                    </div>
+                ))}
+            </div>
+        </div>
+
+        {/* Sensors & System Status */}
+        <div className="space-y-6 flex flex-col h-full overflow-hidden">
+                <div className="shrink-0">
+                <h2 className="text-lg font-semibold flex items-center gap-2 mb-4 text-slate-200">
+                    <Cpu size={18} className="text-indigo-400"/> Active Sensors
+                </h2>
+                <div className="space-y-3">
+                    <SensorCard 
+                        sensorId="S1" 
+                        name="Living Room Presence" 
+                        location="Living Room" 
+                        recentEvents={[]} 
+                    />
+                    <SensorCard 
+                        sensorId="S2" 
+                        name="Kitchen Presence" 
+                        location="Kitchen" 
+                        recentEvents={[]} 
+                    />
+                </div>
+                </div>
+
+                {/* System Logs */}
+                <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden flex flex-col flex-1 min-h-0">
+                <div className="px-4 py-3 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+                    <span className="text-xs font-mono font-semibold text-slate-400 flex items-center gap-2">
+                        <Terminal size={14}/> AGENT LOGS
+                    </span>
+                    <span className="text-[10px] text-slate-600">REAL-TIME</span>
+                </div>
+                <div className="flex-1 overflow-y-auto p-4 space-y-3 font-mono text-xs">
+                    {logs.length === 0 && (
+                        <div className="text-slate-600 text-center mt-10 italic">System ready. Waiting for input...</div>
+                    )}
+                    {logs.map((log) => (
+                        <div key={log.id} className="flex gap-2 animate-in fade-in duration-300">
+                            <span className="text-slate-600 shrink-0">[{log.timestamp}]</span>
+                            <div className="flex-1 min-w-0">
+                                <span className={`font-bold uppercase tracking-wider text-[10px] mr-2 px-1.5 py-0.5 rounded
+                                    ${log.type === 'vision' ? 'bg-purple-900/50 text-purple-400' : ''}
+                                    ${log.type === 'sensor' ? 'bg-indigo-900/50 text-indigo-400' : ''}
+                                    ${log.type === 'orchestrator' ? 'bg-blue-900/50 text-blue-400' : ''}
+                                    ${log.type === 'system' ? 'bg-slate-800 text-slate-400' : ''}
+                                `}>
+                                    {log.type}
+                                </span>
+                                <span className="text-slate-300">{log.message}</span>
+                            </div>
+                        </div>
+                    ))}
+                    <div ref={logsEndRef} />
+                </div>
+                </div>
+        </div>
+    </div>
+  );
+};
+
+export default LiveMonitor;

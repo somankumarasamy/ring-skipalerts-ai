@@ -1,0 +1,433 @@
+import { Scenario, CameraConfig, Routine, UserProfile } from './types';
+
+export const GEMINI_MODEL_VISION = 'gemini-3-flash-preview';
+export const GEMINI_MODEL_REASONING = 'gemini-3-pro-preview';
+
+export const INITIAL_CAMERAS: CameraConfig[] = [
+  { id: 'CAM-01', name: 'Front Porch', location: 'front', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/porch/400/300' },
+  { id: 'CAM-02', name: 'Garage', location: 'garage', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/garage/400/300' },
+  { id: 'CAM-03', name: 'Backyard', location: 'backyard', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/yard/400/300' },
+  { id: 'CAM-04', name: 'Kitchen', location: 'kitchen', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/hall/400/300' },
+];
+
+export const DEFAULT_PROFILE: UserProfile = {
+  location: {
+    city: "San Francisco",
+    state: "CA"
+  },
+  household: {
+    hasKids: false,
+    hasPets: false,
+    hasElderly: false,
+    hasPool: false,
+    hasLawn: true,
+    hasVehicles: true,
+    hasSmartThermostat: false,
+    receiveDeliveries: true,
+    hasSmartPlugs: true,
+    hasRobotVacuum: true,
+  },
+  notifications: {
+    phoneNumber: "555-0123",
+    enablePush: true,
+    enableSMS: true,
+    enableCalls: true,
+    minUrgencyForSMS: "medium",
+    minUrgencyForCall: "high"
+  },
+  schedules: {
+    trashDay: "Friday",
+    trashPickupTime: "Morning",
+    schoolEnd: "15:30",
+    quietHoursStart: "22:00",
+    workDays: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+  },
+  zones: ["Front Porch", "Garage", "Backyard", "Kitchen"]
+};
+
+// --- ROUTINE GENERATION LOGIC ---
+
+type RoutineTemplate = Omit<Routine, 'lastUpdated' | 'status'> & {
+  requiredCondition?: (profile: UserProfile) => boolean;
+  dynamicDescription?: (profile: UserProfile) => string;
+};
+
+const TEMPLATES: RoutineTemplate[] = [
+  // 🗑️ Trash & Recycling
+  {
+    id: 'rt_trash_bin',
+    name: 'Trash Bin to Curb',
+    category: 'trash',
+    description: 'Bins must be at curb the night before pickup.',
+    dynamicDescription: (p) => {
+        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const currentIdx = days.indexOf(p.schedules.trashDay);
+        const prevIdx = (currentIdx - 1 + 7) % 7;
+        const prevDay = days[prevIdx];
+        return `CRITICAL DEADLINE: Bins must be visible at curb by 8:00 PM on ${prevDay} (Day before ${p.schedules.trashDay}).`;
+    },
+    requiredCondition: () => true 
+  },
+  {
+    id: 'rt_trash_return',
+    name: 'Return Bins',
+    category: 'trash',
+    description: 'Bins returned after pickup.',
+    dynamicDescription: (p) => `Bins returned by 6 PM on ${p.schedules.trashDay}.`,
+    requiredCondition: () => true
+  },
+  {
+    id: 'rt_recycling_overflow',
+    name: 'Recycling Sort/Overflow',
+    category: 'trash',
+    description: 'Check for overflowing bins or large cardboard boxes left outside bins.',
+    requiredCondition: () => true
+  },
+
+  // 🚪 Security
+  {
+    id: 'rt_garage_night',
+    name: 'Garage Secure',
+    category: 'security',
+    description: 'Garage closed at night.',
+    dynamicDescription: (p) => `Garage closed after ${p.schedules.quietHoursStart}.`,
+    requiredCondition: (p) => p.household.hasVehicles
+  },
+  {
+    id: 'rt_doors_night',
+    name: 'Perimeter Lock',
+    category: 'security',
+    description: 'All doors locked at night.',
+    dynamicDescription: (p) => `Doors secured after ${p.schedules.quietHoursStart}.`,
+    requiredCondition: () => true
+  },
+
+  // 📦 Deliveries & Mail
+  {
+    id: 'rt_package_retrieval',
+    name: 'Package Retrieval',
+    category: 'deliveries',
+    description: 'Packages should not remain on porch for > 4 hours.',
+    requiredCondition: (p) => p.household.receiveDeliveries
+  },
+  {
+    id: 'rt_mailbox',
+    name: 'Daily Mail Check',
+    category: 'deliveries',
+    description: 'Mailbox checked daily.',
+    requiredCondition: () => true
+  },
+
+  // 🌳 Yard & Exterior
+  {
+    id: 'rt_lawn_mow',
+    name: 'Lawn Maintenance',
+    category: 'maintenance',
+    description: 'Lawn mowed every 14 days (unless Winter).',
+    requiredCondition: (p) => p.household.hasLawn
+  },
+  {
+    id: 'rt_yard_debris',
+    name: 'Debris/Snow Clearing',
+    category: 'maintenance',
+    description: 'Walkways clear of leaves, snow, or hazards.',
+    requiredCondition: (p) => p.household.hasLawn
+  },
+  {
+    id: 'rt_outdoor_lights',
+    name: 'Porch Lights',
+    category: 'maintenance',
+    description: 'Outdoor lights must be ON after dusk.',
+    requiredCondition: () => true
+  },
+  {
+    id: 'rt_pool_cover',
+    name: 'Pool Safety',
+    category: 'maintenance',
+    description: 'Pool covered when not in use during off-season.',
+    requiredCondition: (p) => p.household.hasPool
+  },
+
+  // 🐶 Pets
+  {
+    id: 'rt_dog_waste',
+    name: 'Yard Cleanup',
+    category: 'pets',
+    description: 'Waste cleared before trash day.',
+    dynamicDescription: (p) => `Waste cleared before ${p.schedules.trashDay}.`,
+    requiredCondition: (p) => p.household.hasPets
+  },
+  {
+    id: 'rt_pet_weather',
+    name: 'Pet Weather Safety',
+    category: 'pets',
+    description: 'Pets not left outside > 30 mins in extreme heat/cold.',
+    requiredCondition: (p) => p.household.hasPets
+  },
+
+  // 👶 Kids
+  {
+    id: 'rt_kids_school',
+    name: 'Kids School Return',
+    category: 'kids',
+    description: 'Kids expected home after school.',
+    dynamicDescription: (p) => {
+        const district = p.household.schoolDistrict || "Local District";
+        return `Verify ${district} calendar. If school day: Home between ${p.schedules.schoolEnd} and +1 hour.`;
+    },
+    requiredCondition: (p) => p.household.hasKids
+  },
+  {
+    id: 'rt_kids_toys',
+    name: 'Toys in Driveway',
+    category: 'kids',
+    description: 'No toys left in driveway after sunset.',
+    requiredCondition: (p) => p.household.hasKids
+  },
+
+  // 👵 Elderly
+  {
+    id: 'rt_elderly_kitchen',
+    name: 'Meal Activity',
+    category: 'elderly',
+    description: 'Kitchen activity by 10 AM.',
+    requiredCondition: (p) => p.household.hasElderly
+  },
+  {
+    id: 'rt_elderly_bathroom',
+    name: 'Bathroom Safety',
+    category: 'elderly',
+    description: 'Alert if bathroom occupancy > 45 mins.',
+    requiredCondition: (p) => p.household.hasElderly
+  },
+  {
+    id: 'rt_elderly_wandering',
+    name: 'Wandering Risk',
+    category: 'elderly',
+    description: 'Alert if departure detected during quiet hours.',
+    requiredCondition: (p) => p.household.hasElderly
+  },
+  
+  // 🚗 Vehicles
+  {
+    id: 'rt_vehicle_garage',
+    name: 'Car Garaged',
+    category: 'vehicles',
+    description: 'Car parked in garage overnight.',
+    dynamicDescription: (p) => `Car in garage by ${p.schedules.quietHoursStart}.`,
+    requiredCondition: (p) => p.household.hasVehicles
+  },
+  {
+    id: 'rt_car_stationary',
+    name: 'Car Movement',
+    category: 'vehicles',
+    description: 'Alert if car not moved for > 3 days (Vacation risk).',
+    requiredCondition: (p) => p.household.hasVehicles
+  },
+
+  // 🔥 Utilities (Smart Home)
+  {
+    id: 'rt_hvac_temp',
+    name: 'HVAC Health',
+    category: 'utilities',
+    description: 'Indoor temperature should remain within safe limits.',
+    requiredCondition: (p) => p.household.hasSmartThermostat
+  },
+  {
+    id: 'rt_appliance_safety',
+    name: 'Hazard Appliance Safety',
+    category: 'utilities',
+    description: 'Heaters/Irons should not be left on > 4 hours.',
+    requiredCondition: (p) => p.household.hasSmartPlugs
+  },
+  {
+    id: 'rt_appliance_inactivity',
+    name: 'Appliance Usage',
+    category: 'utilities',
+    description: 'Alert if Dishwasher/Washer not used in 7 days.',
+    requiredCondition: (p) => p.household.hasSmartPlugs
+  },
+
+  // 🤖 Automation
+  {
+    id: 'rt_robo_vac_schedule',
+    name: 'Vacuum Schedule',
+    category: 'automation',
+    description: 'Robot vacuum should run every 3 days.',
+    requiredCondition: (p) => p.household.hasRobotVacuum
+  },
+  {
+    id: 'rt_robo_vac_stuck',
+    name: 'Vacuum Rescue',
+    category: 'automation',
+    description: 'Alert if vacuum is visible in one spot for > 60 mins.',
+    requiredCondition: (p) => p.household.hasRobotVacuum
+  }
+];
+
+export const generateRoutines = (profile: UserProfile): Routine[] => {
+  return TEMPLATES
+    .filter(t => !t.requiredCondition || t.requiredCondition(profile))
+    .map(t => ({
+      id: t.id,
+      name: t.name,
+      category: t.category,
+      description: t.dynamicDescription ? t.dynamicDescription(profile) : t.description,
+      status: 'healthy',
+      lastUpdated: 'Initializing...',
+      reason: 'Waiting for first analysis',
+    }));
+};
+
+export const MOCK_SCENARIOS: Scenario[] = [
+  {
+    id: 'heater_hazard',
+    name: 'Space Heater Left On',
+    description: 'Smart Plug data shows heater running for 6 hours.',
+    icon: 'Flame',
+    affected_routines: ['rt_appliance_safety'],
+    mockData: {
+      sensor: {
+        device_id: 'PLUG-HEATER-01',
+        sensor_type: 'smart_plug',
+        timestamp: '14:30',
+        event_type: 'power_update',
+        data: { 
+            power_watts: 1500, 
+            appliance_type: 'space_heater', 
+            duration_seconds: 21600, // 6 hours
+            status: 'on' 
+        }
+      },
+      context: {
+        time_of_day: "14:30"
+      }
+    }
+  },
+  {
+    id: 'vacuum_stuck',
+    name: 'Vacuum Stuck',
+    description: 'Vision sees vacuum in hallway. Log shows error.',
+    icon: 'Bot',
+    affected_routines: ['rt_robo_vac_stuck'],
+    mockData: {
+      vision: {
+        description: "Camera view of hallway. The robot vacuum is stopped near a rug corner. It is not on its dock. There are no people around.",
+      },
+      sensor: {
+        device_id: 'VAC-01',
+        sensor_type: 'robot_vacuum',
+        timestamp: '11:00',
+        event_type: 'status_update',
+        data: { 
+            status: 'error', 
+            battery_level: 15, 
+            zone: 'hallway' 
+        }
+      },
+      context: {
+        time_of_day: "11:00"
+      }
+    }
+  },
+  {
+    id: 'package_theft_risk',
+    name: 'Package Left Too Long',
+    description: 'A package has been on the porch for 6 hours. Theft risk.',
+    icon: 'Package',
+    affected_routines: ['rt_package_retrieval'],
+    mockData: {
+      vision: {
+        description: "Front porch view. A large cardboard box with an Amazon logo is sitting near the door. The sun is setting. Timestamp shows package was delivered at 11:00 AM, current time is 5:30 PM.",
+      },
+      context: {
+        time_of_day: "17:30",
+        day_of_week: "Wednesday"
+      }
+    }
+  },
+  {
+    id: 'pet_cold_weather',
+    name: 'Pet in Extreme Cold',
+    description: 'Dog left outside in freezing temperatures.',
+    icon: 'ThermometerSnowflake',
+    affected_routines: ['rt_pet_weather'],
+    mockData: {
+      vision: {
+        description: "Backyard view. A Golden Retriever is scratching at the back door. There is snow on the ground. The dog looks curled up.",
+      },
+      context: {
+        time_of_day: "07:00",
+        weather_temp_c: -2, // Below freezing
+        weather_condition: "Snowing"
+      }
+    }
+  },
+  {
+    id: 'elderly_bathroom_fall',
+    name: 'Elderly Bathroom Alert',
+    description: 'Bathroom sensor active for 60 mins. Possible fall.',
+    icon: 'AlertCircle',
+    affected_routines: ['rt_elderly_bathroom'],
+    mockData: {
+      sensor: {
+        device_id: 'SENS-BATH-01',
+        sensor_type: 'occupancy',
+        timestamp: '14:00',
+        event_type: 'duration_alert',
+        data: { presence_detected: true, duration_minutes: 62, zone: 'bathroom' }
+      },
+      context: {
+        time_of_day: "14:00"
+      }
+    }
+  },
+  {
+    id: 'kids_missed_arrival',
+    name: 'Kids Missed Arrival',
+    description: 'School bus came/went, but kids did not enter house.',
+    icon: 'UserX',
+    affected_routines: ['rt_kids_school'],
+    mockData: {
+      vision: {
+        description: "Front porch camera view. The street is empty. A school bus was seen passing 45 minutes ago. No children are currently on the porch or entering the door. The door is closed.",
+      },
+      context: {
+        time_of_day: "16:15",
+        day_of_week: "Tuesday",
+      }
+    }
+  },
+  {
+    id: 'trash_bin_missed',
+    name: 'Trash Bin Not Out',
+    description: 'Night before trash day. Curb is empty.',
+    icon: 'Trash2',
+    affected_routines: ['rt_trash_bin'],
+    mockData: {
+      vision: {
+        description: "Night time view of the driveway and curb. The curb area is empty. There are no trash bins visible at the street. The garage door is closed.",
+      },
+      context: {
+        time_of_day: "21:00",
+        day_of_week: "Thursday", // Assuming trash day is Friday
+      }
+    }
+  },
+  {
+    id: 'lights_off_dusk',
+    name: 'Lights Off at Dusk',
+    description: 'It is dark out but porch lights are off.',
+    icon: 'LightbulbOff',
+    affected_routines: ['rt_outdoor_lights'],
+    mockData: {
+      vision: {
+        description: "Front of house. It is night time. The image is very dark. The porch lights are OFF. The path is not illuminated.",
+      },
+      context: {
+        time_of_day: "20:30",
+        sunset_time: "19:45"
+      }
+    }
+  }
+];
