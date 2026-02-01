@@ -1,9 +1,10 @@
 import React from 'react';
-import { LayoutDashboard, Terminal, Webcam, Power, Cpu } from 'lucide-react';
+import { LayoutDashboard, Terminal, Webcam, Power, Cpu, Film } from 'lucide-react';
 import CameraCard from './CameraCard';
 import SensorCard from './SensorCard';
 import LiveCameraFeed from './LiveCameraFeed';
 import { CameraConfig, SystemLog } from '../types';
+import { IS_DEMO_MODE, DEMO_INTERVAL_MS, PROD_INTERVAL_MS } from '../constants';
 
 interface LiveMonitorProps {
   cameras: CameraConfig[];
@@ -14,6 +15,7 @@ interface LiveMonitorProps {
   onToggleMonitoring: () => void;
   onFrameCaptured: (base64: string) => void;
   logsEndRef: React.RefObject<HTMLDivElement>;
+  videoSrc?: string | null; // NEW
 }
 
 const LiveMonitor: React.FC<LiveMonitorProps> = ({
@@ -24,7 +26,8 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
   onToggleWebcam,
   onToggleMonitoring,
   onFrameCaptured,
-  logsEndRef
+  logsEndRef,
+  videoSrc
 }) => {
   return (
     <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full overflow-hidden">
@@ -57,8 +60,8 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                                 : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
                         }`}
                     >
-                        <Webcam size={14} />
-                        {isWebcamMode ? 'Disable Webcam' : 'Connect Webcam'}
+                        {videoSrc ? <Film size={14} /> : <Webcam size={14} />}
+                        {isWebcamMode ? (videoSrc ? 'Disable Video' : 'Disable Webcam') : 'Connect Source'}
                     </button>
                 </div>
             </div>
@@ -69,8 +72,10 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                     {isWebcamMode ? (
                         <LiveCameraFeed 
                             isMonitoring={isMonitoring}
-                            captureIntervalMs={10000} // Capture every 10 seconds
+                            // DYNAMIC INTERVAL: Use fast interval if Demo Mode is ON
+                            captureIntervalMs={IS_DEMO_MODE ? DEMO_INTERVAL_MS : PROD_INTERVAL_MS} 
                             onFrameCaptured={onFrameCaptured}
+                            videoSrc={videoSrc}
                         />
                     ) : (
                         <CameraCard camera={cameras[0]} />

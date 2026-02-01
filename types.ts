@@ -167,3 +167,18 @@ export interface Scenario {
     context?: any;
   };
 }
+
+export interface SimulationContext {
+    isActive: boolean;
+    dayOfWeek: string;
+    timeOfDay: string; // "HH:MM" 24h format
+}
+
+export interface DemoClip {
+    id: string;
+    category: 'Trash' | 'Mail' | 'Garage' | 'Kids' | 'Pets' | 'Other'; // NEW
+    title: string;
+    description: string;
+    filename: string; // e.g., 'trash.mp4' (Must be in public/videos/)
+    context: SimulationContext;
+}

@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Film, Video } from 'lucide-react';
 
 interface LiveCameraFeedProps {
   isMonitoring: boolean;
   captureIntervalMs: number;
   onFrameCaptured: (base64: string) => void;
+  videoSrc?: string | null; // NEW: Optional video source for file injection
 }
 
 const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({ 
   isMonitoring, 
   captureIntervalMs, 
-  onFrameCaptured 
+  onFrameCaptured,
+  videoSrc
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -21,13 +23,27 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
 
     const startCamera = async () => {
       try {
-        // Request camera access
-        stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        if (videoSrc) {
+            // Case 1: Video File Injection
+            if (videoRef.current) {
+                videoRef.current.srcObject = null; // Clear any webcam stream
+                videoRef.current.src = videoSrc;
+                videoRef.current.loop = true;
+                videoRef.current.muted = true;
+                await videoRef.current.play();
+                setError('');
+            }
+        } else {
+            // Case 2: Webcam
+            stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            if (videoRef.current) {
+                videoRef.current.src = ''; // Clear src
+                videoRef.current.srcObject = stream;
+                setError('');
+            }
         }
       } catch (err) {
-        setError('Camera access denied. Please allow permissions.');
+        setError('Camera/Video access error. Please check permissions.');
         console.error(err);
       }
     };
@@ -39,7 +55,7 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
         stream.getTracks().forEach(track => track.stop());
       }
     };
-  }, []);
+  }, [videoSrc]); // Re-run if videoSrc changes
 
   useEffect(() => {
     let intervalId: number;
@@ -50,6 +66,8 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
           const video = videoRef.current;
           const canvas = canvasRef.current;
           
+          if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
           // Set canvas dimensions to match video
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
@@ -82,7 +100,9 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
             autoPlay 
             playsInline 
             muted 
+            loop
             className="w-full h-full object-cover"
+            crossOrigin="anonymous"
           />
           <canvas ref={canvasRef} className="hidden" />
           
@@ -91,9 +111,15 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
              <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold animate-pulse tracking-wider">
                LIVE
              </span>
-             <span className="text-white text-xs drop-shadow-md font-mono bg-black/40 px-1 rounded">
-               Webcam
-             </span>
+             {videoSrc ? (
+                 <span className="text-white text-xs drop-shadow-md font-mono bg-blue-600/80 px-1 rounded flex items-center gap-1">
+                    <Film size={10} /> Injected Feed
+                 </span>
+             ) : (
+                 <span className="text-white text-xs drop-shadow-md font-mono bg-black/40 px-1 rounded flex items-center gap-1">
+                    <Video size={10} /> Webcam
+                 </span>
+             )}
           </div>
 
           {/* Monitoring Status Overlay */}

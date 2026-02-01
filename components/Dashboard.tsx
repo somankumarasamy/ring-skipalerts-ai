@@ -6,11 +6,12 @@ import {
   List, 
   Radio,
   BrainCircuit,
-  Settings
+  Settings,
+  Zap
 } from 'lucide-react';
-import { INITIAL_CAMERAS, generateRoutines } from '../constants';
-import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile } from '../types';
-import { runVisionAgent, runSensorAgent, runMissedItEngine } from '../services/missedItEngine';
+import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE, DEMO_INTERVAL_MS, PROD_INTERVAL_MS } from '../constants';
+import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext } from '../types';
+import { runVisionAgent, runSensorAgent, runMissedItEngine, hasSignificantVisualChange } from '../services/missedItEngine';
 import SimulationPanel from './SimulationPanel';
 import RoutinesView from './RoutinesView';
 import AlertsView from './AlertsView';
@@ -53,6 +54,15 @@ const Dashboard: React.FC = () => {
   const [processingStatus, setProcessingStatus] = useState<string>(''); // NEW: Granular status
   const [isWebcamMode, setIsWebcamMode] = useState(false);
   const [isMonitoring, setIsMonitoring] = useState(false);
+  
+  // --- VIDEO INJECTION STATE ---
+  const [injectedVideoUrl, setInjectedVideoUrl] = useState<string | null>(null);
+  const [simulationContext, setSimulationContext] = useState<SimulationContext | null>(null);
+
+  // --- COST OPTIMIZATION REFS ---
+  const lastVisionOutputRef = useRef<VisionAgentOutput | null>(null);
+  const lastOrchestratorRunRef = useRef<number>(0);
+  const ORCHESTRATOR_FORCE_INTERVAL_MS = IS_DEMO_MODE ? (30 * 1000) : (15 * 60 * 1000); // 30s in Demo, 15m in Prod
   
   const logsEndRef = useRef<HTMLDivElement>(null);
 
@@ -258,28 +268,98 @@ const Dashboard: React.FC = () => {
     if (isProcessing || !userProfile) return; 
     setIsProcessing(true);
     setProcessingStatus('Analyzing live feed...');
-    addLog('vision', 'Analyzing live webcam frame...');
+    addLog('vision', 'Analyzing live webcam frame (Flash 3)...');
 
     try {
+        // 1. VISION (Cheap) - Always Run
         const visionOutput = await runVisionAgent(base64, undefined);
         addLog('vision', `Live Obs: ${visionOutput.observations.map(o => o.object).join(', ')}`);
 
-        setProcessingStatus('Checking routines...');
-        const context = {
-            system_time: new Date().toISOString(),
-            mode: "LIVE_MONITORING",
-            day_of_week: new Date().toLocaleDateString('en-US', { weekday: 'long' }),
-            time_of_day: new Date().toLocaleTimeString('en-US', { hour12: false })
-        };
-        const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context);
-        handleEngineDecision(decision);
+        // 2. GATEKEEPER (Diffing & Timer)
+        let shouldRunEngine = false;
+        let triggerReason = '';
+
+        if (IS_DEMO_MODE) {
+            // HACKATHON MODE: Always run engine to show off features!
+            shouldRunEngine = true;
+            triggerReason = 'DEMO_MODE_FORCE';
+            // Optional: Still log if visual change happened for debugging
+            const changed = hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput);
+            if(changed) console.log("Visual change detected (Demo Mode)");
+        } else {
+            // PRODUCTION MODE: Strict cost saving
+            const hasChanged = hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput);
+            const timeSinceRun = Date.now() - lastOrchestratorRunRef.current;
+            const isTimeDue = timeSinceRun > ORCHESTRATOR_FORCE_INTERVAL_MS;
+            
+            shouldRunEngine = hasChanged || isTimeDue;
+            triggerReason = hasChanged ? 'VISUAL_CHANGE' : 'SCHEDULE_TIMER';
+        }
+
+        // Save current vision for next diff
+        lastVisionOutputRef.current = visionOutput;
+
+        if (shouldRunEngine) {
+            setProcessingStatus('Checking routines (Pro 3)...');
+            addLog('system', `${triggerReason}: Waking Pro Engine.`);
+            
+            // DETERMINE CONTEXT (Use Simulated if available, else Real Time)
+            const context = {
+                system_time: new Date().toISOString(),
+                mode: "LIVE_MONITORING",
+                day_of_week: simulationContext?.isActive 
+                    ? simulationContext.dayOfWeek 
+                    : new Date().toLocaleDateString('en-US', { weekday: 'long' }),
+                time_of_day: simulationContext?.isActive
+                    ? simulationContext.timeOfDay
+                    : new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
+                trigger: triggerReason,
+                is_simulation: !!simulationContext?.isActive
+            };
+            
+            if (simulationContext?.isActive) {
+                addLog('system', `Using SIMULATED Context: ${context.day_of_week} at ${context.time_of_day}`);
+            }
+
+            // 3. ORCHESTRATOR (Expensive) - Conditional Run
+            const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context);
+            handleEngineDecision(decision);
+            lastOrchestratorRunRef.current = Date.now();
+        } else {
+            addLog('system', 'Scene stable. Skipping Pro Engine check (Cost Saving).');
+        }
 
     } catch (e) {
         console.error("Live processing error", e);
+        addLog('system', 'Error in live monitoring loop.');
     } finally {
         setIsProcessing(false);
         setProcessingStatus('');
     }
+  };
+
+  const handleInjectVideo = (fileOrUrl: File | string, context: SimulationContext) => {
+      let url: string;
+
+      if (typeof fileOrUrl === 'string') {
+          // It's a static path (from constants)
+          url = fileOrUrl;
+          addLog('system', `Static Video Loaded: ${url}`);
+      } else {
+          // It's a file upload
+          url = URL.createObjectURL(fileOrUrl);
+          addLog('system', `Video Uploaded: ${fileOrUrl.name}`);
+      }
+
+      setInjectedVideoUrl(url);
+      setSimulationContext(context);
+      
+      // 2. Auto-switch to Live View
+      setActiveTab('live');
+      setIsWebcamMode(true); 
+      setIsMonitoring(true);
+      
+      addLog('system', `Simulating Context: ${context.dayOfWeek} @ ${context.timeOfDay}`);
   };
 
   const handleRunScenario = async (scenario: Scenario) => {
@@ -417,6 +497,7 @@ const Dashboard: React.FC = () => {
       <SimulationPanel 
         onRunScenario={handleRunScenario} 
         onCustomImage={handleCustomImage}
+        onInjectVideo={handleInjectVideo}
         isProcessing={isProcessing}
         processingStatus={processingStatus}
       />
@@ -428,6 +509,11 @@ const Dashboard: React.FC = () => {
             <div className="flex items-center gap-2">
                 <ShieldCheck className="text-blue-500" size={20} />
                 <h1 className="text-xl font-bold tracking-tight text-white">SkipAlerts <span className="text-blue-500">AI</span></h1>
+                {IS_DEMO_MODE && (
+                    <span className="bg-indigo-500/20 text-indigo-300 text-[10px] font-bold px-2 py-0.5 rounded border border-indigo-500/30 flex items-center gap-1">
+                        <Zap size={10} className="fill-indigo-400" /> HACKATHON DEMO MODE
+                    </span>
+                )}
             </div>
             <div className="flex items-center gap-1.5 ml-7 mt-0.5">
                 <BrainCircuit size={10} className="text-indigo-400" />
@@ -482,6 +568,7 @@ const Dashboard: React.FC = () => {
                     onToggleMonitoring={() => setIsMonitoring(!isMonitoring)}
                     onFrameCaptured={handleWebcamFrame}
                     logsEndRef={logsEndRef}
+                    videoSrc={injectedVideoUrl}
                 />
             )}
         </div>

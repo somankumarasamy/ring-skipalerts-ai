@@ -12,6 +12,43 @@ const getClient = () => {
 };
 
 /**
+ * UTILITY: Stateful Diffing
+ * Checks if the current vision output is significantly different from the previous one.
+ */
+export const hasSignificantVisualChange = (
+  prev: VisionAgentOutput | null, 
+  curr: VisionAgentOutput
+): boolean => {
+  if (!prev) return true; // First run always significant
+
+  // 1. Check Observations count
+  if (prev.observations.length !== curr.observations.length) return true;
+
+  // 2. Check each observation for presence/object changes
+  // We sort them to ensure array order doesn't trigger false positives
+  const sortFn = (a: any, b: any) => a.object.localeCompare(b.object);
+  const prevSorted = [...prev.observations].sort(sortFn);
+  const currSorted = [...curr.observations].sort(sortFn);
+
+  for (let i = 0; i < prevSorted.length; i++) {
+    const p = prevSorted[i];
+    const c = currSorted[i];
+
+    // If object name changed
+    if (p.object !== c.object) return true;
+    // If presence changed (entered/left)
+    if (p.present !== c.present) return true;
+    // If location changed significantly (simple string check)
+    if (p.location !== c.location) return true;
+  }
+
+  // 3. Check Alerts
+  if ((prev.alerts?.length || 0) !== (curr.alerts?.length || 0)) return true;
+
+  return false; 
+};
+
+/**
  * VISION AGENT (Gemini 3 Flash)
  */
 export const runVisionAgent = async (
@@ -147,7 +184,7 @@ export const runSensorAgent = async (event: SensorEvent): Promise<SensorAgentOut
 };
 
 /**
- * MISSED-IT ENGINE (Gemini 3 Flash)
+ * MISSED-IT ENGINE (Gemini 3 Pro)
  * The Core Reasoning Layer
  */
 export const runMissedItEngine = async (
@@ -263,13 +300,8 @@ export const runMissedItEngine = async (
       }
 
       // --- ROBUST FALLBACK LOGIC ---
-      // If the AI returns an alert, we ensure it has a human-readable title/body.
       if (result.decision === 'ALERT') {
-        
-        // 1. Calculate a Deterministic Title using the Routine Name
         let fallbackTitle = "System Alert";
-        
-        // Did a specific routine trigger this?
         const failingUpdate = result.routine_updates?.find(u => ['missed', 'at-risk'].includes(u.new_status));
         if (failingUpdate) {
             const routineName = routineMap.get(failingUpdate.routine_id);
@@ -277,26 +309,20 @@ export const runMissedItEngine = async (
                 fallbackTitle = `${routineName}: Attention Needed`;
             }
         } else if (result.category) {
-            // If no specific routine ID, use Category
             fallbackTitle = `${result.category.charAt(0).toUpperCase() + result.category.slice(1)} Alert`;
         }
 
-        // 2. Calculate a Fallback Body using Reasoning
-        const fallbackBody = result.reasoning || result.recommended_action || "A routine anomaly was detected, but no specific details were provided by the engine.";
+        const fallbackBody = result.reasoning || result.recommended_action || "A routine anomaly was detected.";
 
-        // 3. Apply Fallbacks if Model output is missing or too generic
         if (!result.message) {
             result.message = { title: fallbackTitle, body: fallbackBody };
         } else {
-            // Check for empty/generic titles
             const title = result.message.title || '';
             const isGeneric = title.toLowerCase().includes('alert detected') || title.trim().length < 5;
             
             if (!title || isGeneric) {
                 result.message.title = fallbackTitle;
             }
-
-            // Check for empty bodies
             if (!result.message.body || result.message.body.trim().length < 5) {
                 result.message.body = fallbackBody;
             }
@@ -309,11 +335,11 @@ export const runMissedItEngine = async (
   } catch (error) {
     console.error("MissedIt Engine Error:", error);
     return {
-      decision: "ALERT", // Default to alert on error so user sees something happened
+      decision: "ALERT",
       urgency: "low",
       message: { 
           title: "Engine Error", 
-          body: "The analysis engine encountered an error. Please retry. Check console for details." 
+          body: "The analysis engine encountered an error. Please retry." 
       },
       reasoning: "System exception during processing."
     };
