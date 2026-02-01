@@ -50,6 +50,7 @@ const Dashboard: React.FC = () => {
   const [simulatedNotifications, setSimulatedNotifications] = useState<SimulatedNotification[]>([]);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [processingStatus, setProcessingStatus] = useState<string>(''); // NEW: Granular status
   const [isWebcamMode, setIsWebcamMode] = useState(false);
   const [isMonitoring, setIsMonitoring] = useState(false);
   
@@ -114,46 +115,78 @@ const Dashboard: React.FC = () => {
       setAlerts(prev => prev.filter((_, i) => i !== index));
   };
   
+  const handleAlertAction = (index: number, action: string) => {
+      const alert = alerts[index];
+      addLog('system', `User Action on Alert: ${action}`, { alertId: index });
+      
+      if (action === 'mark_ok') {
+          // Resolve alert
+          handleDismissAlert(index);
+          addLog('orchestrator', `Resolved: User confirmed routine override (Friend's House).`);
+      } else if (action === 'snooze_30') {
+          // Temporarily dismiss
+          handleDismissAlert(index);
+          addLog('orchestrator', `Snoozed: Alert hidden for 30 minutes.`);
+      } else if (action === 'call_kid') {
+          // Initiate Call simulation
+          addLog('notification', `Initiating call to child's device...`);
+          setSimulatedNotifications(prev => [...prev, {
+              id: Math.random().toString(),
+              type: 'call',
+              title: "Calling Kid...",
+              message: "Connecting to child's phone.",
+              timestamp: new Date().toLocaleTimeString()
+          }]);
+      }
+  };
+  
   const handleDismissNotification = (id: string) => {
       setSimulatedNotifications(prev => prev.filter(n => n.id !== id));
   };
 
+  const handleRoutineUpdate = (id: string, updates: Partial<Routine>) => {
+      setRoutines(prev => prev.map(r => r.id === id ? { ...r, ...updates, lastUpdated: 'Manually updated' } : r));
+      addLog('system', `Routine manually updated: ${updates.status}`);
+  };
+
   // --- NOTIFICATION DISPATCHER ---
   const dispatchSimulatedNotifications = (alert: OrchestratorOutput, profile: UserProfile) => {
-      const { urgency, message } = alert;
+      const { urgency, message, category } = alert;
       const config = profile.notifications;
       const newNotifs: SimulatedNotification[] = [];
       const time = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
 
+      // Prepare safe title/body to avoid "undefined" strings
+      const safeTitle = message?.title || `${(urgency || 'System').toUpperCase()} Alert`;
+      const safeBody = message?.body || alert.reasoning || "Anomaly detected in routine.";
+
       // Helper to safely truncate text
-      const truncate = (text: string | undefined, maxLength: number) => {
+      const truncate = (text: string, maxLength: number) => {
         if (!text) return '';
         if (text.length <= maxLength) return text;
         return text.substring(0, maxLength - 3) + '...';
       };
 
       // 1. Push Notification (Limit: 150 chars)
-      // Concise for lock screens
       if (config.enablePush) {
-          const pushBody = truncate(message?.body || 'Check app for details.', 150);
+          const pushBody = truncate(safeBody, 150);
           
           newNotifs.push({
               id: Math.random().toString(),
               type: 'push',
-              title: message?.title || 'Alert',
+              title: safeTitle,
               message: pushBody,
               timestamp: time
           });
-          addLog('notification', `Sent Push Notification: ${message?.title}`);
+          addLog('notification', `Sent Push Notification: ${safeTitle}`);
       }
 
       // 2. SMS (Limit: 160 chars total)
-      // Includes Title prefix to ensure context in a flat text message
       if (config.enableSMS && ['medium', 'high', 'critical'].includes(urgency)) {
-           const smsHeader = `SkipAlert: ${message?.title}. `;
+           const smsHeader = `SkipAlert: ${safeTitle}. `;
            // Calculate remaining space for body
            const availableSpace = 160 - smsHeader.length;
-           const smsBody = truncate(message?.body, Math.max(0, availableSpace));
+           const smsBody = truncate(safeBody, Math.max(0, availableSpace));
 
            newNotifs.push({
               id: Math.random().toString(),
@@ -165,18 +198,21 @@ const Dashboard: React.FC = () => {
           addLog('notification', `Sent SMS to ${config.phoneNumber}`);
       }
 
-      // 3. Phone Call (High/Critical)
-      if (config.enableCalls && ['high', 'critical'].includes(urgency)) {
+      // 3. Phone Call (Critical & Life Safety Only)
+      // Rule: Only call for Critical urgency involving Kids, Elderly, or Pets.
+      const isLifeSafetyCategory = ['kids', 'elderly', 'pets'].includes(category || '');
+      
+      if (config.enableCalls && urgency === 'critical' && isLifeSafetyCategory) {
            newNotifs.push({
               id: Math.random().toString(),
               type: 'call',
               title: `SkipAlert Security`,
-              message: "Automated call initiated for critical alert...",
+              message: "ESCALATION LEVEL 3: Unacknowledged Critical Alert. Initiating call...",
               timestamp: time
           });
-          addLog('notification', `Initiating Call to ${config.phoneNumber}`);
+          addLog('notification', `Initiating Critical Safety Call to ${config.phoneNumber} (Category: ${category})`);
       }
-
+      
       setSimulatedNotifications(prev => [...prev, ...newNotifs]);
   };
 
@@ -202,7 +238,7 @@ const Dashboard: React.FC = () => {
       // 2. Add Alert if necessary
       if (decision.decision === 'ALERT') {
           setAlerts(prev => [decision, ...prev]);
-          addLog('orchestrator', `ALERT: ${decision.message?.title}`, decision);
+          addLog('orchestrator', `ALERT: ${decision.message?.title || 'System Alert'}`, decision);
           
           // Trigger Notification Simulation
           if (userProfile) {
@@ -221,12 +257,14 @@ const Dashboard: React.FC = () => {
   const handleWebcamFrame = async (base64: string) => {
     if (isProcessing || !userProfile) return; 
     setIsProcessing(true);
+    setProcessingStatus('Analyzing live feed...');
     addLog('vision', 'Analyzing live webcam frame...');
 
     try {
         const visionOutput = await runVisionAgent(base64, undefined);
         addLog('vision', `Live Obs: ${visionOutput.observations.map(o => o.object).join(', ')}`);
 
+        setProcessingStatus('Checking routines...');
         const context = {
             system_time: new Date().toISOString(),
             mode: "LIVE_MONITORING",
@@ -240,59 +278,91 @@ const Dashboard: React.FC = () => {
         console.error("Live processing error", e);
     } finally {
         setIsProcessing(false);
+        setProcessingStatus('');
     }
   };
 
   const handleRunScenario = async (scenario: Scenario) => {
     if (!userProfile) return;
     setIsProcessing(true);
+    setProcessingStatus('Initializing agents...');
     addLog('system', `Starting Scenario: ${scenario.name}`);
 
-    try {
-      let sensorOutput = null;
+    // Create a timeout promise (Increased to 120s for stability with Search tools)
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error("Analysis request timed out")), 120000)
+    );
+
+    const scenarioPromise = (async () => {
+      setProcessingStatus('Running multi-agent analysis...');
+      
+      // Parallelize Agent Execution
+      const agentTasks: Promise<any>[] = [];
+      
+      let sensorTask: Promise<any> | null = null;
       if (scenario.mockData.sensor) {
         addLog('sensor', `Processing event from ${scenario.mockData.sensor.device_id}...`);
-        sensorOutput = await runSensorAgent(scenario.mockData.sensor);
+        sensorTask = runSensorAgent(scenario.mockData.sensor);
+        agentTasks.push(sensorTask);
       }
 
-      let visionOutput = null;
+      let visionTask: Promise<any> | null = null;
       if (scenario.mockData.vision) {
         addLog('vision', `Analyzing visual input...`);
-        visionOutput = await runVisionAgent(undefined, scenario.mockData.vision.description);
-        addLog('vision', `Observation: ${visionOutput.observations.map(o => o.object).join(', ')}`);
+        visionTask = runVisionAgent(undefined, scenario.mockData.vision.description);
+        agentTasks.push(visionTask);
       }
 
+      // Wait for both agents to finish
+      await Promise.all(agentTasks);
+
+      // Retrieve results
+      const sensorOutput = sensorTask ? await sensorTask : null;
+      const visionOutput = visionTask ? await visionTask : null;
+
+      if (visionOutput) {
+         addLog('vision', `Observation: ${visionOutput.observations.map((o: any) => o.object).join(', ')}`);
+      }
+
+      setProcessingStatus('MissedIt Engine reasoning...');
       addLog('orchestrator', 'MissedIt Engine: Reasoning...');
       const context = {
         ...scenario.mockData.context,
-        // If context doesn't override these, use real time
         system_time: new Date().toISOString()
       };
       
       const decision = await runMissedItEngine(visionOutput, sensorOutput, routines, userProfile, context);
-      handleEngineDecision(decision);
+      return decision;
+    })();
 
+    try {
+      const decision = await Promise.race([scenarioPromise, timeoutPromise]) as OrchestratorOutput;
+      handleEngineDecision(decision);
     } catch (error) {
       console.error(error);
-      addLog('system', 'Error running simulation sequence.');
+      addLog('system', `Error: ${error instanceof Error ? error.message : 'Unknown error during simulation'}`);
     } finally {
       setIsProcessing(false);
+      setProcessingStatus('');
     }
   };
 
   const handleCustomImage = async (file: File) => {
     if (!userProfile) return;
     setIsProcessing(true);
+    setProcessingStatus('Uploading & analyzing...');
     addLog('system', `Processing uploaded image: ${file.name}`);
     
     try {
       const reader = new FileReader();
       reader.onloadend = async () => {
         const base64 = (reader.result as string).split(',')[1];
+        setProcessingStatus('Vision Agent analyzing...');
         addLog('vision', 'Analyzing uploaded frame...');
         const visionOutput = await runVisionAgent(base64, undefined);
         addLog('vision', `Found: ${visionOutput.observations.length} objects`);
 
+        setProcessingStatus('Checking context...');
         const context = {
            day_of_week: "Tuesday", // Default for uploads if not specified
            time_of_day: "12:00"
@@ -301,11 +371,13 @@ const Dashboard: React.FC = () => {
         handleEngineDecision(decision);
         
         setIsProcessing(false);
+        setProcessingStatus('');
       };
       reader.readAsDataURL(file);
     } catch (e) {
       console.error(e);
       setIsProcessing(false);
+      setProcessingStatus('');
     }
   };
 
@@ -346,6 +418,7 @@ const Dashboard: React.FC = () => {
         onRunScenario={handleRunScenario} 
         onCustomImage={handleCustomImage}
         isProcessing={isProcessing}
+        processingStatus={processingStatus}
       />
 
       <div className="flex-1 flex flex-col h-full overflow-hidden">
@@ -385,11 +458,18 @@ const Dashboard: React.FC = () => {
         {/* Main Content Area */}
         <div className="flex-1 overflow-y-auto bg-slate-950 relative">
             {activeTab === 'routines' && (
-                <RoutinesView routines={routines} />
+                <RoutinesView 
+                    routines={routines} 
+                    onUpdateRoutine={handleRoutineUpdate}
+                />
             )}
             
             {activeTab === 'alerts' && (
-                <AlertsView alerts={alerts} onDismiss={handleDismissAlert} />
+                <AlertsView 
+                    alerts={alerts} 
+                    onDismiss={handleDismissAlert} 
+                    onAction={handleAlertAction}
+                />
             )}
             
             {activeTab === 'live' && (

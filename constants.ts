@@ -1,7 +1,7 @@
 import { Scenario, CameraConfig, Routine, UserProfile } from './types';
 
 export const GEMINI_MODEL_VISION = 'gemini-3-flash-preview';
-export const GEMINI_MODEL_REASONING = 'gemini-3-pro-preview';
+export const GEMINI_MODEL_REASONING = 'gemini-3-flash-preview';
 
 export const INITIAL_CAMERAS: CameraConfig[] = [
   { id: 'CAM-01', name: 'Front Porch', location: 'front', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/porch/400/300' },
@@ -281,6 +281,41 @@ export const generateRoutines = (profile: UserProfile): Routine[] => {
 
 export const MOCK_SCENARIOS: Scenario[] = [
   {
+    id: 'kids_missed_arrival_early',
+    name: 'Kids Late (15m - Stage 1)',
+    description: '15 mins late. Should trigger calm High alert.',
+    icon: 'UserX',
+    affected_routines: ['rt_kids_school'],
+    mockData: {
+      vision: {
+        description: "Front porch view. Street empty. Bus passed 15 minutes ago. No children seen.",
+      },
+      context: {
+        time_of_day: "15:45", // School ends 15:30
+        day_of_week: "Tuesday",
+        time_since_expected: "15 minutes"
+      }
+    }
+  },
+  {
+    id: 'kids_missed_arrival_late',
+    name: 'Kids Late (45m - Critical)',
+    description: '45 mins late. Unacknowledged. Should trigger Critical Call.',
+    icon: 'Siren',
+    affected_routines: ['rt_kids_school'],
+    mockData: {
+      vision: {
+        description: "Front porch view. Street empty. 45 minutes since bus passed. No activity.",
+      },
+      context: {
+        time_of_day: "16:15",
+        day_of_week: "Tuesday",
+        time_since_expected: "45 minutes",
+        escalated: true
+      }
+    }
+  },
+  {
     id: 'heater_hazard',
     name: 'Space Heater Left On',
     description: 'Smart Plug data shows heater running for 6 hours.',
@@ -379,22 +414,6 @@ export const MOCK_SCENARIOS: Scenario[] = [
       },
       context: {
         time_of_day: "14:00"
-      }
-    }
-  },
-  {
-    id: 'kids_missed_arrival',
-    name: 'Kids Missed Arrival',
-    description: 'School bus came/went, but kids did not enter house.',
-    icon: 'UserX',
-    affected_routines: ['rt_kids_school'],
-    mockData: {
-      vision: {
-        description: "Front porch camera view. The street is empty. A school bus was seen passing 45 minutes ago. No children are currently on the porch or entering the door. The door is closed.",
-      },
-      context: {
-        time_of_day: "16:15",
-        day_of_week: "Tuesday",
       }
     }
   },

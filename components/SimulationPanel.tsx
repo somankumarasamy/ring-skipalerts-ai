@@ -7,9 +7,15 @@ interface SimulationPanelProps {
   onRunScenario: (scenario: Scenario) => void;
   onCustomImage: (file: File) => void;
   isProcessing: boolean;
+  processingStatus?: string; // New prop for status text
 }
 
-const SimulationPanel: React.FC<SimulationPanelProps> = ({ onRunScenario, onCustomImage, isProcessing }) => {
+const SimulationPanel: React.FC<SimulationPanelProps> = ({ 
+  onRunScenario, 
+  onCustomImage, 
+  isProcessing,
+  processingStatus 
+}) => {
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
 
   const handleScenarioClick = (scenario: Scenario) => {
@@ -58,8 +64,11 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({ onRunScenario, onCust
                         </div>
                     </div>
                     {activeScenarioId === scenario.id && isProcessing && (
-                         <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center backdrop-blur-[1px]">
-                            <Loader2 className="animate-spin text-blue-500" />
+                         <div className="absolute inset-0 bg-slate-900/80 flex flex-col items-center justify-center backdrop-blur-[1px] p-2 text-center">
+                            <Loader2 className="animate-spin text-blue-500 mb-2" />
+                            <span className="text-[10px] font-mono text-blue-300 animate-pulse">
+                                {processingStatus || 'Processing...'}
+                            </span>
                          </div>
                     )}
                 </button>
@@ -68,13 +77,20 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({ onRunScenario, onCust
 
         <div className="pt-4 border-t border-slate-800">
             <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Custom Input</h3>
-            <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-700 rounded-lg cursor-pointer hover:border-slate-500 hover:bg-slate-800/50 transition-colors">
+            <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-700 rounded-lg cursor-pointer hover:border-slate-500 hover:bg-slate-800/50 transition-colors relative">
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
                     <ImageIcon className="w-8 h-8 text-slate-400 mb-2" />
                     <p className="text-sm text-slate-400"><span className="font-semibold">Upload Snapshot</span></p>
                     <p className="text-xs text-slate-500">JPG, PNG (Max 5MB)</p>
                 </div>
-                <input type="file" className="hidden" accept="image/*" onChange={handleFileUpload} />
+                <input type="file" className="hidden" accept="image/*" onChange={handleFileUpload} disabled={isProcessing} />
+                
+                {isProcessing && activeScenarioId === null && (
+                    <div className="absolute inset-0 bg-slate-900/80 flex flex-col items-center justify-center rounded-lg backdrop-blur-[1px]">
+                        <Loader2 className="animate-spin text-blue-500 mb-2" />
+                        <span className="text-xs text-blue-300">{processingStatus || 'Analyzing...'}</span>
+                    </div>
+                )}
             </label>
         </div>
       </div>

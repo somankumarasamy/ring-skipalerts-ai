@@ -21,18 +21,8 @@ export const runVisionAgent = async (
   const ai = getClient();
   
   const systemInstruction = `
-    You are the Vision Layer for the MissedIt Engine.
-    Analyze visual input to support Routine Intelligence.
-    
-    FOCUS:
-    - State of maintenance (grass height, trash bins present/absent, mailbox full/empty).
-    - People/Pet locations and posture.
-    - Door/Garage states (open/closed).
-    - Vehicles in driveway vs garage.
-    - **Deliveries**: Identify boxes/packages on porches.
-    - **Exterior Conditions**: Snow accumulation, fallen leaves, lighting (is it dark/are lights on?).
-    - **Automation**: Identify Robot Vacuums. Are they docked or stuck in the middle of a room?
-    
+    You are the Vision Layer for the MissedIt Engine. Analyze input to support Routine Intelligence.
+    FOCUS: Maintenance (grass, bins), People/Pets, Doors/Garage, Vehicles, Deliveries, Conditions (snow/light), Vacuums.
     Return JSON only.
   `;
 
@@ -157,7 +147,7 @@ export const runSensorAgent = async (event: SensorEvent): Promise<SensorAgentOut
 };
 
 /**
- * MISSED-IT ENGINE (Gemini 3 Pro)
+ * MISSED-IT ENGINE (Gemini 3 Flash)
  * The Core Reasoning Layer
  */
 export const runMissedItEngine = async (
@@ -169,9 +159,13 @@ export const runMissedItEngine = async (
 ): Promise<OrchestratorOutput> => {
   const ai = getClient();
 
+  // Create a map for fast lookup of routine names by ID
+  const routineMap = new Map(currentRoutines.map(r => [r.id, r.name]));
+
   const routineList = JSON.stringify(currentRoutines.map(r => ({
       id: r.id, 
       name: r.name, 
+      category: r.category,
       rule: r.description,
       last_success: r.lastSuccessTime || "No recent data"
   })));
@@ -180,35 +174,36 @@ export const runMissedItEngine = async (
   const systemInstruction = `
     You are the **MissedIt Engine**, a home intelligence agent that detects *missed routines*.
     
-    YOUR CAPABILITIES:
-    1. **Google Search Grounding**: Check School Calendars, Weather (temp, rain).
-    
-    2. **Smart Appliance Logic (Power Sensors)**:
-       - **Hazard**: If device='heater'/'iron' AND duration_seconds > 14400 (4 hrs) AND power > 100W -> Critical Alert.
-       - **Inactivity**: If device='dishwasher' AND last_usage > 7 days -> 'Missed Routine' alert.
-    
-    3. **Automation Logic (Robot Vacuums)**:
-       - **Stuck**: If Vision sees vacuum in open space AND Sensor says 'Error' or 'Idle' -> Alert.
-       - **Missed**: If no cleaning cycle detected in 3 days -> 'Missed Routine' alert.
+    CAPABILITIES:
+    1. **Search Grounding**: Check School Calendars, Weather via Google Search.
+    2. **Analysis**: Compare vision/sensor inputs against Routines.
 
-    4. **Precise Deadline Logic**:
-       - **Package Logic**: If context indicates package delivered > 4 hours ago, status 'missed'.
-       - **Lighting Logic**: If time > sunset and lights are OFF, status 'missed'.
-
-    ROUTINES TO MONITOR:
-    ${routineList}
-
-    HOUSEHOLD CONTEXT:
-    ${profileSummary}
-
-    TASKS:
-    - Compare 'vision_analysis' and 'sensor_analysis' against 'routine.rule'.
-    - Use Google Search to validate external factors (Holidays, Weather).
-    - Return a JSON object with status updates and alerts.
+    INPUTS:
+    - Routines: ${routineList}
+    - Profile: ${profileSummary}
 
     OUTPUT RULES:
-    - If you use Google Search, specificy the finding in the reasoning.
-    - Urgency 'high' for fire risks (heaters) or security.
+    - You MUST return a JSON object.
+    - If a routine is missed or at-risk, 'decision' MUST be "ALERT".
+    - You MUST populate 'message.title' and 'message.body' with specific details.
+    - DO NOT return empty strings for message fields.
+
+    ESCALATION (Kids):
+    1. < 30m late: Urgency 'high'. Message: "No arrival detected. Late by ~15m. Confirm if at friend's?"
+    2. > 30m late: Urgency 'critical'. Message: "Arrival unconfirmed > 30m. Calling now."
+
+    EXAMPLE OUTPUT:
+    {
+      "decision": "ALERT",
+      "urgency": "critical",
+      "category": "kids",
+      "message": {
+        "title": "Child Arrival Missing",
+        "body": "It is 4:15 PM and no one has arrived home. This exceeds the 30 minute threshold."
+      },
+      "routine_updates": [{ "routine_id": "rt_kids_school", "new_status": "missed", "reason": "Late >30m" }],
+      "reasoning": "Bus passed at 3:30 PM. No person detected on porch since."
+    }
   `;
 
   const inputPayload = {
@@ -223,8 +218,7 @@ export const runMissedItEngine = async (
       contents: `MissedIt Engine Analysis Request: ${JSON.stringify(inputPayload)}`,
       config: {
         systemInstruction,
-        tools: [{ googleSearch: {} }], // Enable Search Grounding
-        thinkingConfig: { thinkingBudget: 1024 }, 
+        tools: [{ googleSearch: {} }],
         responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -251,7 +245,8 @@ export const runMissedItEngine = async (
                 },
                 recommended_action: { type: Type.STRING },
                 reasoning: { type: Type.STRING }
-            }
+            },
+            required: ["decision", "urgency", "message", "reasoning"] // Force model to fill these
         }
       }
     });
@@ -260,23 +255,67 @@ export const runMissedItEngine = async (
     if (outputText) {
       let result = JSON.parse(outputText) as OrchestratorOutput;
       
-      // Extract grounding metadata if available (for URLs)
       const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
       if (groundingChunks) {
           result.grounding_urls = groundingChunks
             .map((c: any) => c.web?.uri)
             .filter((uri: any) => !!uri);
       }
+
+      // --- ROBUST FALLBACK LOGIC ---
+      // If the AI returns an alert, we ensure it has a human-readable title/body.
+      if (result.decision === 'ALERT') {
+        
+        // 1. Calculate a Deterministic Title using the Routine Name
+        let fallbackTitle = "System Alert";
+        
+        // Did a specific routine trigger this?
+        const failingUpdate = result.routine_updates?.find(u => ['missed', 'at-risk'].includes(u.new_status));
+        if (failingUpdate) {
+            const routineName = routineMap.get(failingUpdate.routine_id);
+            if (routineName) {
+                fallbackTitle = `${routineName}: Attention Needed`;
+            }
+        } else if (result.category) {
+            // If no specific routine ID, use Category
+            fallbackTitle = `${result.category.charAt(0).toUpperCase() + result.category.slice(1)} Alert`;
+        }
+
+        // 2. Calculate a Fallback Body using Reasoning
+        const fallbackBody = result.reasoning || result.recommended_action || "A routine anomaly was detected, but no specific details were provided by the engine.";
+
+        // 3. Apply Fallbacks if Model output is missing or too generic
+        if (!result.message) {
+            result.message = { title: fallbackTitle, body: fallbackBody };
+        } else {
+            // Check for empty/generic titles
+            const title = result.message.title || '';
+            const isGeneric = title.toLowerCase().includes('alert detected') || title.trim().length < 5;
+            
+            if (!title || isGeneric) {
+                result.message.title = fallbackTitle;
+            }
+
+            // Check for empty bodies
+            if (!result.message.body || result.message.body.trim().length < 5) {
+                result.message.body = fallbackBody;
+            }
+        }
+      }
+
       return result;
     }
     throw new Error("No response from MissedIt Engine");
   } catch (error) {
     console.error("MissedIt Engine Error:", error);
     return {
-      decision: "NO_ACTION",
-      urgency: "info",
-      message: { title: "Error", body: "Engine processing failed." },
-      reasoning: "System error or network issue."
+      decision: "ALERT", // Default to alert on error so user sees something happened
+      urgency: "low",
+      message: { 
+          title: "Engine Error", 
+          body: "The analysis engine encountered an error. Please retry. Check console for details." 
+      },
+      reasoning: "System exception during processing."
     };
   }
 };
