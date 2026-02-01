@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Film, Video } from 'lucide-react';
+import { AlertCircle, Film, Video, ScanEye, Zap, Pause } from 'lucide-react';
 
 interface LiveCameraFeedProps {
   isMonitoring: boolean;
   captureIntervalMs: number;
   onFrameCaptured: (base64: string) => void;
-  videoSrc?: string | null; // NEW: Optional video source for file injection
+  videoSrc?: string | null;
 }
 
 const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({ 
@@ -17,7 +17,10 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState<string>('');
+  const [progress, setProgress] = useState(0);
+  const [isScanning, setIsScanning] = useState(false);
 
+  // 1. Initialize Camera/Video Source
   useEffect(() => {
     let stream: MediaStream | null = null;
 
@@ -55,40 +58,76 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
         stream.getTracks().forEach(track => track.stop());
       }
     };
-  }, [videoSrc]); // Re-run if videoSrc changes
+  }, [videoSrc]);
 
+  // 2. Interval & Progress Logic (The "Marathon" Heartbeat)
   useEffect(() => {
-    let intervalId: number;
+    let animationFrameId: number;
+    let lastTime = Date.now();
+    let accumulatedTime = 0;
 
-    if (isMonitoring && !error) {
-      intervalId = window.setInterval(() => {
-        if (videoRef.current && canvasRef.current) {
-          const video = videoRef.current;
-          const canvas = canvasRef.current;
-          
-          if (video.videoWidth === 0 || video.videoHeight === 0) return;
+    const tick = () => {
+      if (!isMonitoring || error) {
+        setProgress(0);
+        setIsScanning(false);
+        return;
+      }
 
-          // Set canvas dimensions to match video
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            // Get base64 string (remove data URL prefix)
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-            const base64 = dataUrl.split(',')[1];
-            onFrameCaptured(base64);
-          }
-        }
-      }, captureIntervalMs);
+      const now = Date.now();
+      const delta = now - lastTime;
+      lastTime = now;
+      accumulatedTime += delta;
+
+      // Calculate progress percentage (0 to 100)
+      const newProgress = Math.min((accumulatedTime / captureIntervalMs) * 100, 100);
+      setProgress(newProgress);
+
+      if (accumulatedTime >= captureIntervalMs) {
+        // TRIGGER CAPTURE
+        captureFrame();
+        accumulatedTime = 0;
+        setProgress(0);
+      }
+
+      animationFrameId = requestAnimationFrame(tick);
+    };
+
+    if (isMonitoring) {
+        lastTime = Date.now();
+        animationFrameId = requestAnimationFrame(tick);
+    } else {
+        setProgress(0);
     }
 
-    return () => clearInterval(intervalId);
-  }, [isMonitoring, captureIntervalMs, error, onFrameCaptured]);
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [isMonitoring, captureIntervalMs, error]); 
+
+  const captureFrame = () => {
+    if (videoRef.current && canvasRef.current) {
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        
+        if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
+        // Visual Feedback
+        setIsScanning(true);
+        setTimeout(() => setIsScanning(false), 800);
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          const base64 = dataUrl.split(',')[1];
+          onFrameCaptured(base64);
+        }
+    }
+  };
 
   return (
-    <div className="relative rounded-xl overflow-hidden border border-blue-500/50 bg-black aspect-video shadow-lg shadow-blue-500/10 h-full w-full">
+    <div className="relative rounded-xl overflow-hidden border border-blue-500/50 bg-black aspect-video shadow-lg shadow-blue-500/10 h-full w-full group">
       {error ? (
         <div className="absolute inset-0 flex items-center justify-center text-red-400 bg-slate-900 gap-2 p-4 text-center">
           <AlertCircle size={20} /> <span className="text-sm">{error}</span>
@@ -101,14 +140,21 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
             playsInline 
             muted 
             loop
-            className="w-full h-full object-cover"
+            className={`w-full h-full object-cover transition-opacity duration-300 ${isScanning ? 'opacity-80' : 'opacity-100'}`}
             crossOrigin="anonymous"
           />
           <canvas ref={canvasRef} className="hidden" />
           
+          {/* Scan Overlay Effect */}
+          {isScanning && (
+              <div className="absolute inset-0 bg-blue-500/10 z-0 pointer-events-none animate-pulse">
+                  <div className="absolute inset-x-0 top-0 h-1 bg-blue-400 shadow-[0_0_20px_rgba(96,165,250,0.8)] animate-[scan_1s_ease-in-out_infinite]" />
+              </div>
+          )}
+          
           {/* Live Indicator */}
           <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
-             <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold animate-pulse tracking-wider">
+             <span className="bg-red-600 text-white text-[10px] px-1.5 py-0.5 rounded font-bold animate-pulse tracking-wider shadow-sm">
                LIVE
              </span>
              {videoSrc ? (
@@ -123,14 +169,46 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
           </div>
 
           {/* Monitoring Status Overlay */}
-          {isMonitoring && (
-            <div className="absolute top-3 right-3 z-10">
+          <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-2">
+            {isMonitoring && (
                <div className="flex items-center gap-2 px-2 py-1 bg-black/60 backdrop-blur rounded-full border border-green-500/30 shadow-sm">
                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                 <span className="text-[10px] text-green-300 font-medium tracking-wide">AI MONITORING ACTIVE</span>
+                 <span className="text-[10px] text-green-300 font-medium tracking-wide">AI ACTIVE</span>
                </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          {/* AI Pulse / Progress Bar (Marathon Pacing) */}
+          <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-slate-900/90 z-20 border-t border-slate-800">
+              {isMonitoring ? (
+                  <div 
+                    className="h-full bg-blue-500 shadow-[0_0_10px_rgba(59,130,246,0.8)] transition-all duration-100 ease-linear"
+                    style={{ width: `${progress}%` }}
+                  />
+              ) : (
+                  <div className="h-full w-full bg-slate-800/20" />
+              )}
+          </div>
+          
+          {/* Progress Label */}
+          <div className="absolute bottom-3 left-3 flex items-center gap-1.5 z-20">
+              {isMonitoring ? (
+                  isScanning ? (
+                       <span className="text-[10px] font-mono font-bold text-blue-400 flex items-center gap-1 bg-black/80 px-2 py-0.5 rounded animate-pulse border border-blue-500/30">
+                           <ScanEye size={12} /> ANALYZING...
+                       </span>
+                  ) : (
+                       <span className="text-[10px] font-mono text-white/90 flex items-center gap-1 bg-black/60 backdrop-blur-sm px-2 py-0.5 rounded border border-white/10">
+                           <Zap size={10} className={progress > 90 ? 'text-yellow-400' : 'text-slate-400'} /> 
+                           NEXT SCAN
+                       </span>
+                  )
+              ) : (
+                  <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1 bg-black/80 backdrop-blur-sm px-2 py-0.5 rounded border border-slate-700">
+                       <Pause size={10} /> PAUSED
+                  </span>
+              )}
+          </div>
         </>
       )}
     </div>
