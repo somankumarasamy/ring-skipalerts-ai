@@ -120,6 +120,23 @@ export interface RoutineUpdate {
   reason: string;
 }
 
+// --- MARATHON AGENT MEMORY ---
+export interface AgentMemory {
+  last_check_time: string;
+  tracked_objects: Record<string, { // e.g., "package_123"
+      first_seen: string;
+      last_seen: string;
+      location: string;
+      status: string; // "stationary", "moved", "gone"
+  }>;
+  pending_threats: Array<{
+      id: string;
+      description: string;
+      detected_at: string;
+      escalation_count: number;
+  }>;
+}
+
 export interface OrchestratorOutput {
   // Routine Intelligence Updates
   routine_updates?: RoutineUpdate[];
@@ -133,6 +150,9 @@ export interface OrchestratorOutput {
   data_sources?: string[];
   reasoning?: string;
   grounding_urls?: string[]; // URLs from Google Search if used
+  
+  // Memory Update (The Agent passes this back to the System)
+  updated_memory?: AgentMemory;
 }
 
 export interface SystemLog {

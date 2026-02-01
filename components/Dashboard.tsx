@@ -10,7 +10,7 @@ import {
   Zap
 } from 'lucide-react';
 import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE, DEMO_INTERVAL_MS, PROD_INTERVAL_MS } from '../constants';
-import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext } from '../types';
+import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext, AgentMemory } from '../types';
 import { runVisionAgent, runSensorAgent, runMissedItEngine, hasSignificantVisualChange } from '../services/missedItEngine';
 import SimulationPanel from './SimulationPanel';
 import RoutinesView from './RoutinesView';
@@ -47,6 +47,9 @@ const Dashboard: React.FC = () => {
     const saved = localStorage.getItem('skipAlert_alerts');
     return saved ? JSON.parse(saved) : [];
   });
+  
+  // MARATHON AGENT STATE (Continuity)
+  const [agentMemory, setAgentMemory] = useState<AgentMemory | undefined>(undefined);
 
   const [simulatedNotifications, setSimulatedNotifications] = useState<SimulatedNotification[]>([]);
 
@@ -114,6 +117,7 @@ const Dashboard: React.FC = () => {
       setAlerts([]);
       setRoutines([]);
       setUserProfile(null);
+      setAgentMemory(undefined); // Reset memory
       localStorage.removeItem('skipAlert_logs');
       localStorage.removeItem('skipAlert_alerts');
       localStorage.removeItem('skipAlert_routines');
@@ -244,8 +248,13 @@ const Dashboard: React.FC = () => {
           }));
           addLog('orchestrator', `MissedIt Engine: Updated ${decision.routine_updates.length} routines.`);
       }
+      
+      // 2. Update Memory (Marathon Agent)
+      if (decision.updated_memory) {
+          setAgentMemory(decision.updated_memory);
+      }
 
-      // 2. Add Alert if necessary
+      // 3. Add Alert if necessary
       if (decision.decision === 'ALERT') {
           setAlerts(prev => [decision, ...prev]);
           addLog('orchestrator', `ALERT: ${decision.message?.title || 'System Alert'}`, decision);
@@ -322,7 +331,8 @@ const Dashboard: React.FC = () => {
             }
 
             // 3. ORCHESTRATOR (Expensive) - Conditional Run
-            const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context);
+            // INJECT MEMORY HERE
+            const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context, agentMemory);
             handleEngineDecision(decision);
             lastOrchestratorRunRef.current = Date.now();
         } else {
@@ -411,7 +421,8 @@ const Dashboard: React.FC = () => {
         system_time: new Date().toISOString()
       };
       
-      const decision = await runMissedItEngine(visionOutput, sensorOutput, routines, userProfile, context);
+      // INJECT MEMORY
+      const decision = await runMissedItEngine(visionOutput, sensorOutput, routines, userProfile, context, agentMemory);
       return decision;
     })();
 
@@ -447,7 +458,8 @@ const Dashboard: React.FC = () => {
            day_of_week: "Tuesday", // Default for uploads if not specified
            time_of_day: "12:00"
         };
-        const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context);
+        // INJECT MEMORY
+        const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context, agentMemory);
         handleEngineDecision(decision);
         
         setIsProcessing(false);
