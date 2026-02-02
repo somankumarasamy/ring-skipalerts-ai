@@ -1,13 +1,29 @@
-import { Scenario, CameraConfig, Routine, UserProfile, DemoClip } from './types';
+
+import { Scenario, CameraConfig, Routine, UserProfile, DemoClip, RoutineCategory } from './types';
 
 // --- HACKATHON SETTINGS ---
 export const IS_DEMO_MODE = true; // Set to TRUE for the Hackathon (Fast updates)
-export const DEMO_INTERVAL_MS = 8000; // 8 Seconds (Fast!)
+export const DEMO_INTERVAL_MS = 60000; // 60 Seconds (Strict Limit for Pro Model)
 export const PROD_INTERVAL_MS = 60000; // 60 Seconds (Cheap)
 
 export const GEMINI_MODEL_VISION = 'gemini-3-flash-preview'; 
-// Use Pro for the hackathon to get the "Smartest" answers, even if it costs a few dollars more per day.
+// Upgraded to Gemini 3 Pro for maximum reasoning capability (Paid Key)
 export const GEMINI_MODEL_REASONING = 'gemini-3-pro-preview'; 
+
+// --- SMART INTERVALS (The "Diff" Fix) ---
+// How often (in ms) should we check each category if the visual scene hasn't changed drastically?
+export const CATEGORY_INTERVALS: Record<RoutineCategory, number> = {
+    'security': 15 * 1000,    // Check every 15s (High Priority)
+    'kids': 30 * 1000,        // Check every 30s
+    'elderly': 30 * 1000,     // Check every 30s
+    'pets': 1 * 60 * 1000,    // Check every 1 min
+    'utilities': 5 * 60 * 1000, // Check every 5 mins
+    'automation': 5 * 60 * 1000,
+    'vehicles': 10 * 60 * 1000, // Check every 10 mins
+    'trash': 30 * 60 * 1000,    // Check every 30 mins
+    'deliveries': 15 * 60 * 1000,
+    'maintenance': 60 * 60 * 1000 // Check hourly
+};
 
 export const INITIAL_CAMERAS: CameraConfig[] = [
   { id: 'CAM-01', name: 'Front Porch', location: 'front', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/porch/400/300' },
@@ -318,6 +334,13 @@ const TEMPLATES: RoutineTemplate[] = [
     description: 'Pets not left outside > 30 mins in extreme heat/cold.',
     requiredCondition: (p) => p.household.hasPets
   },
+  {
+    id: 'rt_muddy_paws',
+    name: 'Muddy Paw Prevention',
+    category: 'pets',
+    description: 'Alert if muddy/wet pet attempts to enter house.',
+    requiredCondition: (p) => p.household.hasPets
+  },
 
   // 👶 Kids
   {
@@ -422,18 +445,49 @@ const TEMPLATES: RoutineTemplate[] = [
 export const generateRoutines = (profile: UserProfile): Routine[] => {
   return TEMPLATES
     .filter(t => !t.requiredCondition || t.requiredCondition(profile))
-    .map(t => ({
-      id: t.id,
-      name: t.name,
-      category: t.category,
-      description: t.dynamicDescription ? t.dynamicDescription(profile) : t.description,
-      status: 'healthy',
-      lastUpdated: 'Initializing...',
-      reason: 'Waiting for first analysis',
-    }));
+    .map(t => {
+      const description = t.dynamicDescription ? t.dynamicDescription(profile) : t.description;
+      return {
+        id: t.id,
+        name: t.name,
+        category: t.category,
+        description: description,
+        status: 'healthy',
+        lastUpdated: 'System Init',
+        reason: undefined,
+        conditions: description
+      };
+    });
 };
 
 export const MOCK_SCENARIOS: Scenario[] = [
+  {
+    id: 'muddy_dog_intercept',
+    name: 'Muddy Dog (Multi-Device)',
+    description: 'Simulates backyard camera seeing mud + back door sensor opening.',
+    icon: 'Dog',
+    affected_routines: ['rt_muddy_paws'],
+    mockData: {
+      vision: {
+        description: "Backyard Camera View: A large Golden Retriever is running towards the house. The dog is covered in dark mud, especially on paws and belly. The dog is wet.",
+      },
+      sensor: {
+        device_id: 'SENS-DOOR-BACK-01',
+        sensor_type: 'door_window',
+        timestamp: '14:05:00',
+        event_type: 'state_change',
+        data: { 
+            status: 'open',
+            zone: 'back_patio',
+            description: "Back Patio Door Sensor changed to OPEN state."
+        }
+      },
+      context: {
+        time_of_day: "14:05",
+        day_of_week: "Saturday"
+      }
+    }
+  },
   {
     id: 'kids_missed_arrival_early',
     name: 'Kids Late (15m - Stage 1)',

@@ -1,3 +1,4 @@
+
 export interface SensorEvent {
   device_id: string;
   sensor_type: string;
@@ -15,7 +16,10 @@ export interface SensorEvent {
     appliance_type?: string; // e.g., 'heater', 'dishwasher', 'vacuum'
     duration_seconds?: number; // How long has it been in this state?
     battery_level?: number;
-    status?: string; // e.g., 'docked', 'cleaning', 'stuck', 'error'
+    status?: string; // e.g., 'docked', 'cleaning', 'stuck', 'error', 'open', 'closed', 'unlocked'
+    // Pet Flap Specifics
+    flap_state?: 'locked' | 'unlocked' | 'swinging_in' | 'swinging_out';
+    pet_id?: string;
     [key: string]: any;
   };
 }
@@ -27,7 +31,7 @@ export interface VisionObservation {
   posture?: string;
   movement?: string;
   confidence: number;
-  details?: string; // e.g. "Overflowing", "Covered in snow"
+  details?: string; // e.g. "Overflowing", "Covered in snow", "Muddy", "Wet"
 }
 
 export interface VisionAgentOutput {
@@ -137,12 +141,20 @@ export interface AgentMemory {
   }>;
 }
 
+// NEW: Smart Execution State for Diffing & Intervals
+export interface ExecutionState {
+  last_run_by_category: Record<RoutineCategory, number>; // timestamp
+  last_visual_hash: string; // Simplified string of what was last seen
+  cache_name?: string; // Google GenAI Cached Content Resource Name
+  cache_expires_at?: number;
+}
+
 export interface OrchestratorOutput {
   // Routine Intelligence Updates
   routine_updates?: RoutineUpdate[];
   
   // Traditional Alerting (for high/critical urgency)
-  decision: 'ALERT' | 'WAIT' | 'NO_ACTION';
+  decision: 'ALERT' | 'WAIT' | 'NO_ACTION' | 'SKIPPED_NO_CHANGE';
   urgency: 'info' | 'low' | 'medium' | 'high' | 'critical';
   category?: string;
   message?: AlertMessage;
@@ -153,12 +165,15 @@ export interface OrchestratorOutput {
   
   // Memory Update (The Agent passes this back to the System)
   updated_memory?: AgentMemory;
+  
+  // State Update (The Engine passes this back to update intervals)
+  updated_execution_state?: ExecutionState;
 }
 
 export interface SystemLog {
   id: string;
   timestamp: string;
-  type: 'vision' | 'sensor' | 'orchestrator' | 'system' | 'notification';
+  type: 'vision' | 'sensor' | 'orchestrator' | 'system' | 'notification' | 'cache';
   message: string;
   details?: any;
 }

@@ -1,7 +1,9 @@
+
 import { GoogleGenAI, Type } from "@google/genai";
-import { GEMINI_MODEL_VISION, GEMINI_MODEL_REASONING } from "../constants";
-import { VisionAgentOutput, SensorAgentOutput, OrchestratorOutput, SensorEvent, UserProfile, Routine, AgentMemory } from "../types";
+import { GEMINI_MODEL_VISION, GEMINI_MODEL_REASONING, CATEGORY_INTERVALS, IS_DEMO_MODE } from "../constants";
+import { VisionAgentOutput, SensorAgentOutput, OrchestratorOutput, SensorEvent, UserProfile, Routine, AgentMemory, ExecutionState, RoutineCategory } from "../types";
 import { AGENT_TOOLS, executeCheckSchedule, executeCheckWeather } from "./tools";
+import { createOrGetCache } from "./contextCache";
 
 // Helper to get client safely
 const getClient = () => {
@@ -12,28 +14,32 @@ const getClient = () => {
   return new GoogleGenAI({ apiKey });
 };
 
+// Helper to clean Markdown JSON and find the actual JSON object if wrapped in text
+const cleanJson = (text: string) => {
+    let cleaned = text.replace(/```json/g, '').replace(/```/g, '').trim();
+    const firstOpen = cleaned.indexOf('{');
+    const lastClose = cleaned.lastIndexOf('}');
+    if (firstOpen !== -1 && lastClose !== -1 && lastClose > firstOpen) {
+        cleaned = cleaned.substring(firstOpen, lastClose + 1);
+    }
+    return cleaned;
+};
+
 /**
- * SPATIAL-TEMPORAL GATEKEEPER
- * (No changes to this function, keeping it lightweight)
+ * SPATIAL-TEMPORAL GATEKEEPER (Enhanced)
+ * Returns a simple hash string of the scene state.
  */
-export const hasSignificantVisualChange = (
-  prev: VisionAgentOutput | null, 
-  curr: VisionAgentOutput
-): boolean => {
-  if (!prev) return true; 
-  if (prev.observations.length !== curr.observations.length) return true;
-  const sortFn = (a: any, b: any) => a.object.localeCompare(b.object);
-  const prevSorted = [...prev.observations].sort(sortFn);
-  const currSorted = [...curr.observations].sort(sortFn);
-  for (let i = 0; i < prevSorted.length; i++) {
-    const p = prevSorted[i];
-    const c = currSorted[i];
-    if (p.object !== c.object) return true;
-    if (p.present !== c.present) return true;
-    if (p.location !== c.location) return true;
-  }
-  if ((prev.alerts?.length || 0) !== (curr.alerts?.length || 0)) return true;
-  return false; 
+export const getVisualHash = (curr: VisionAgentOutput): string => {
+    // Sort observations to ensure deterministic hash
+    const obs = curr.observations || [];
+    const sorted = [...obs].sort((a, b) => a.object.localeCompare(b.object));
+    const parts = sorted.map(o => `${o.object}:${o.present}:${o.location}`);
+    return parts.join('|');
+};
+
+export const hasSignificantVisualChange = (prev: VisionAgentOutput | null, curr: VisionAgentOutput): boolean => {
+  if (!prev) return true;
+  return getVisualHash(prev) !== getVisualHash(curr);
 };
 
 /**
@@ -47,7 +53,7 @@ export const runVisionAgent = async (
   const systemInstruction = `
     You are the Vision Layer. Extract SPATIAL data.
     Identify objects and their precise ZONES (e.g., Curb, Porch, Driveway, Garage, Kitchen Counter).
-    Return JSON only.
+    Output valid JSON with keys: source, timestamp, observations (array of object, present, location, confidence), alerts.
   `;
 
   const prompt = description 
@@ -60,52 +66,42 @@ export const runVisionAgent = async (
   }
 
   try {
+    console.log(`[Vision] Sending request to ${GEMINI_MODEL_VISION}...`);
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL_VISION,
       contents: { parts },
       config: {
         systemInstruction,
         responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            source: { type: Type.STRING },
-            timestamp: { type: Type.STRING },
-            observations: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  object: { type: Type.STRING },
-                  present: { type: Type.BOOLEAN },
-                  location: { type: Type.STRING },
-                  posture: { type: Type.STRING },
-                  movement: { type: Type.STRING },
-                  confidence: { type: Type.NUMBER },
-                  details: { type: Type.STRING }
-                }
-              }
-            },
-            alerts: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  type: { type: Type.STRING },
-                  description: { type: Type.STRING },
-                  confidence: { type: Type.NUMBER }
-                }
-              }
-            }
-          }
-        }
       }
     });
 
-    if (response.text) return JSON.parse(response.text) as VisionAgentOutput;
+    if (response.text) {
+        try {
+            const parsed = JSON.parse(response.text);
+            // SANITIZATION: Ensure observations is an array
+            if (!Array.isArray(parsed.observations)) {
+                parsed.observations = [];
+            }
+            // Add timestamps if missing
+            if (!parsed.timestamp) parsed.timestamp = new Date().toISOString();
+            if (!parsed.source) parsed.source = "vision_agent";
+            
+            return parsed as VisionAgentOutput;
+        } catch (e) {
+            console.error("Vision JSON Parse Error", e);
+            throw new Error("Failed to parse Vision Agent JSON");
+        }
+    }
     throw new Error("No response text from Vision Agent");
-  } catch (error) {
+  } catch (error: any) {
     console.error("Vision Agent Error:", error);
+    
+    const errString = error.message || JSON.stringify(error);
+    if (errString.includes('429') || errString.includes('Quota') || errString.includes('RESOURCE_EXHAUSTED')) {
+        throw new Error("429 RESOURCE_EXHAUSTED: Vision Agent quota exceeded.");
+    }
+
     return {
       source: "simulated_fallback",
       timestamp: new Date().toISOString(),
@@ -122,29 +118,22 @@ export const runSensorAgent = async (event: SensorEvent): Promise<SensorAgentOut
   const ai = getClient();
   const systemInstruction = `Interpret IoT sensor data (Presence, Power, Temp). Return JSON.`;
   try {
+    console.log("[Sensor] Sending request...");
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL_VISION,
       contents: `Analyze this sensor event: ${JSON.stringify(event)}`,
       config: {
         systemInstruction,
         responseMimeType: "application/json",
-        responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-                device_id: { type: Type.STRING },
-                zone: { type: Type.STRING },
-                presence: { type: Type.OBJECT, properties: { detected: { type: Type.BOOLEAN }, confidence: { type: Type.NUMBER }, duration_in_zone: { type: Type.STRING }, movement_level: { type: Type.STRING } } },
-                power_analysis: { type: Type.STRING },
-                temperature_analysis: { type: Type.STRING },
-                interpretation: { type: Type.STRING },
-                concern_level: { type: Type.STRING, enum: ["low", "medium", "high"] }
-            }
-        }
       }
     });
     if (response.text) return JSON.parse(response.text) as SensorAgentOutput;
     throw new Error("No response");
-  } catch (error) {
+  } catch (error: any) {
+    const errString = error.message || JSON.stringify(error);
+    if (errString.includes('429') || errString.includes('Quota') || errString.includes('RESOURCE_EXHAUSTED')) {
+         throw new Error("429 RESOURCE_EXHAUSTED: Sensor Agent quota exceeded.");
+    }
     return { device_id: event.device_id, zone: "unknown", presence: { detected: false, confidence: 0 }, interpretation: "Error", concern_level: "low" };
   }
 };
@@ -159,188 +148,274 @@ export const runMissedItEngine = async (
   currentRoutines: Routine[],
   userProfile: UserProfile,
   context: any,
-  previousMemory?: AgentMemory
+  previousMemory?: AgentMemory,
+  executionState?: ExecutionState
 ): Promise<OrchestratorOutput> => {
   const ai = getClient();
-  const routineMap = new Map(currentRoutines.map(r => [r.id, r.name]));
+  const now = Date.now();
+  
+  // --- 1. SMART INTERVALS ---
+  const currentVisualHash = visionOutput ? getVisualHash(visionOutput) : "";
+  const hasVisualChange = !executionState || currentVisualHash !== executionState.last_visual_hash;
+  const isUrgentTrigger = !!sensorOutput || context.trigger === 'DEMO_MODE_FORCE';
+  
+  const categoriesToCheck: string[] = [];
+  const nextRunTimes: Record<string, number> = executionState ? { ...executionState.last_run_by_category } : {};
 
-  const routineList = JSON.stringify(currentRoutines.map(r => ({
-      id: r.id, name: r.name, category: r.category, rule: r.description, last_success: r.lastSuccessTime
-  })));
-  const profileSummary = JSON.stringify(userProfile);
-  const memorySummary = previousMemory ? JSON.stringify(previousMemory) : "No previous memory.";
+  if (isUrgentTrigger) {
+      currentRoutines.forEach(r => {
+          if (!categoriesToCheck.includes(r.category)) categoriesToCheck.push(r.category);
+          nextRunTimes[r.category] = now;
+      });
+  } else {
+      const categories = Array.from(new Set(currentRoutines.map(r => r.category)));
+      for (const cat of categories) {
+          const lastRun = nextRunTimes[cat] || 0;
+          const interval = IS_DEMO_MODE ? 10000 : (CATEGORY_INTERVALS[cat] || 60000); 
+          if (now - lastRun > interval || hasVisualChange) {
+              categoriesToCheck.push(cat);
+              nextRunTimes[cat] = now; 
+          }
+      }
+  }
 
-  const systemInstruction = `
-    You are the **MissedIt Engine**, an autonomous home agent.
-    
-    CAPABILITIES:
-    1. **Spatio-Temporal Reasoning**: Compare Object Locations vs. Time vs. Rules.
-    2. **Tool Use**: 
-       - Use 'check_schedule_exception' to verify holidays for trash/school.
-       - Use 'check_weather' if weather is a factor (e.g. Pets left outside, Lawn mowing).
-    3. **Marathon Memory**: Use 'Previous Memory' to track issues over time.
-
-    PROCESS:
-    - Analyze inputs.
-    - If a routine seems missed (e.g. kids not home), FIRST consider: "Could there be an exception?"
-    - Call tools if unsure.
-    - Finally, output the JSON decision.
-
-    INPUT DATA:
-    - Routines: ${routineList}
-    - Profile: ${profileSummary}
-    - Previous Memory: ${memorySummary}
-    
-    OUTPUT SCHEMA (Final Step Only):
-    Return JSON with 'decision', 'urgency', 'message', 'updated_memory'.
-  `;
-
-  const inputPayload = {
-    vision_analysis: visionOutput,
-    sensor_analysis: sensorOutput,
-    current_context: context
-  };
-
-  // --- MULTI-TURN LOOP ---
-  // We use a manual history array to manage the conversation turns
-  const history: any[] = [
-      { role: 'user', parts: [{ text: `MissedIt Engine Analysis Request: ${JSON.stringify(inputPayload)}` }] }
-  ];
-
-  let turnCount = 0;
-  const MAX_TURNS = 5; // Safety limit
-  let toolUsageLog: string[] = [];
+  if (categoriesToCheck.length === 0 && !isUrgentTrigger) {
+      return {
+          decision: "SKIPPED_NO_CHANGE",
+          urgency: "info",
+          message: { title: "Skipped", body: "No significant changes or interval met." },
+          updated_execution_state: {
+              last_run_by_category: nextRunTimes,
+              last_visual_hash: currentVisualHash
+          }
+      };
+  }
 
   try {
-    while (turnCount < MAX_TURNS) {
-        // 1. Generate Content (Model thinks or calls tool)
-        const response = await ai.models.generateContent({
-            model: GEMINI_MODEL_REASONING,
-            contents: history,
-            config: {
-                systemInstruction,
-                // Combine Google Tools + Our Custom Tools
-                tools: [{ googleSearch: {} }, { functionDeclarations: AGENT_TOOLS }],
-                // IMPORTANT: We do NOT force JSON schema yet. We let the model call tools naturally.
-                // We will force JSON only if no tool call is present.
-            }
-        });
+      // --- 2. CONTEXT CACHING ---
+      let cacheName = executionState?.cache_name;
+      if (!cacheName) {
+           cacheName = await createOrGetCache(ai, currentRoutines, userProfile);
+      }
 
-        const content = response.candidates?.[0]?.content;
-        if (!content) throw new Error("Empty response from model");
+      // --- 3. PROMPT CONSTRUCTION ---
+      const routineList = JSON.stringify(currentRoutines.map(r => ({
+          id: r.id, name: r.name, category: r.category, rule: r.description, last_success: r.lastSuccessTime
+      })));
+      const profileSummary = JSON.stringify(userProfile);
+      const memorySummary = previousMemory ? JSON.stringify(previousMemory) : "No previous memory.";
 
-        // 2. Check for Function Calls
-        const functionCallPart = content.parts.find(p => p.functionCall);
-        
-        if (functionCallPart) {
-            const fc = functionCallPart.functionCall;
-            if(!fc) continue; // Should not happen
+      const fallbackSystemInstruction = `
+        You are the **MissedIt Engine**, an autonomous home agent.
+        CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
+        CONTEXT: Routines: ${routineList}. Profile: ${profileSummary}.
+        TONE: Urgent for safety, Witty for minor.
 
-            console.log(`[Engine] Agent called tool: ${fc.name}`);
-            toolUsageLog.push(`Called tool: ${fc.name}`);
-
-            // EXECUTE TOOL
-            let toolResult;
-            if (fc.name === 'check_schedule_exception') {
-                toolResult = await executeCheckSchedule(fc.args);
-            } else if (fc.name === 'check_weather') {
-                toolResult = await executeCheckWeather(fc.args);
-            } else {
-                toolResult = { error: "Unknown tool" };
-            }
-
-            // ADD TO HISTORY (Model Request + Tool Response)
-            history.push(content); // The model's "I want to call X"
-            history.push({
-                role: 'function',
-                parts: [{
-                    functionResponse: {
-                        name: fc.name,
-                        response: { result: toolResult }
-                    }
-                }]
-            });
-            
-            // Loop continues -> Model gets result -> Generates next thought
-            turnCount++;
-        } else {
-            // 3. No Tool Call -> This is the FINAL ANSWER (or just text).
-            // But wait, the model might have returned text without JSON structure because we didn't force it in the Loop config.
-            // If the text looks like JSON, parse it. If it's a "thought", we might need one more step to force JSON.
-            
-            // Optimization: If we are here, we want to force the final structured output.
-            // If the response text is NOT valid JSON, we might need a "Constraint Turn".
-            
-            const text = response.text || "";
-            try {
-                // Try parsing immediately
-                let result = JSON.parse(text) as OrchestratorOutput;
-                
-                // Inject Tool Usage into reasoning for visibility
-                if (toolUsageLog.length > 0) {
-                    result.reasoning = `[Tool Use: ${toolUsageLog.join(', ')}] ${result.reasoning || ''}`;
-                }
-                
-                // Handle Grounding
-                const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-                if (groundingChunks) {
-                    result.grounding_urls = groundingChunks.map((c: any) => c.web?.uri).filter((uri: any) => !!uri);
-                }
-
-                // Ensure robust fallback for UI
-                if (!result.message) result.message = { title: "Update", body: result.reasoning || "Analysis complete." };
-                
-                return result;
-
-            } catch (jsonError) {
-                // The model returned text (thoughts) but not JSON. 
-                // We force one final turn with strict schema.
-                console.log("[Engine] Response was text/thought. Forcing JSON schema step...");
-                history.push(content);
-                history.push({ role: 'user', parts: [{ text: "Based on all the above, generate the final JSON output adhering to the schema." }] });
-                
-                const finalJsonResp = await ai.models.generateContent({
-                    model: GEMINI_MODEL_REASONING,
-                    contents: history,
-                    config: {
-                        responseMimeType: "application/json",
-                        responseSchema: {
-                             type: Type.OBJECT,
-                             properties: {
-                                updated_memory: { type: Type.OBJECT, properties: { last_check_time: { type: Type.STRING }, tracked_objects: { type: Type.OBJECT, properties: {} }, pending_threats: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: {} } } } },
-                                routine_updates: { type: Type.ARRAY, items: { type: Type.OBJECT, properties: { routine_id: { type: Type.STRING }, new_status: { type: Type.STRING }, reason: { type: Type.STRING } } } },
-                                decision: { type: Type.STRING, enum: ["ALERT", "WAIT", "NO_ACTION"] },
-                                urgency: { type: Type.STRING, enum: ["info", "low", "medium", "high", "critical"] },
-                                category: { type: Type.STRING },
-                                message: { type: Type.OBJECT, properties: { title: { type: Type.STRING }, body: { type: Type.STRING } } },
-                                recommended_action: { type: Type.STRING },
-                                reasoning: { type: Type.STRING }
-                             }
-                        }
-                    }
-                });
-
-                if (finalJsonResp.text) {
-                    const finalRes = JSON.parse(finalJsonResp.text) as OrchestratorOutput;
-                    if (toolUsageLog.length > 0) {
-                        finalRes.reasoning = `[Tool Use: ${toolUsageLog.join(', ')}] ${finalRes.reasoning}`;
-                    }
-                    return finalRes;
-                }
-                break; // Break loop if fails
-            }
+        OUTPUT SCHEMA:
+        You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
+        {
+            "decision": "ALERT" | "WAIT" | "NO_ACTION" | "SKIPPED_NO_CHANGE",
+            "urgency": "info" | "low" | "medium" | "high" | "critical",
+            "category": "security" | "kids" | "pets" | "trash" | "etc",
+            "message": { "title": "Short Title", "body": "Description of event" },
+            "reasoning": "Explanation of your logic",
+            "routine_updates": [ { "routine_id": "id", "new_status": "at-risk", "reason": "why" } ],
+            "updated_memory": { ... }
         }
-    }
-    
-    throw new Error("Max turns reached or parsing failed");
+      `;
 
-  } catch (error) {
+      const inputPayload = {
+        vision_analysis: visionOutput,
+        sensor_analysis: sensorOutput,
+        current_context: context,
+        memory: memorySummary,
+        active_categories: categoriesToCheck
+      };
+
+      // --- MULTI-TURN LOOP ---
+      const history: any[] = [
+          { role: 'user', parts: [{ text: `Analysis Request: ${JSON.stringify(inputPayload)}` }] }
+      ];
+
+      let turnCount = 0;
+      const MAX_TURNS = 5; 
+      let toolUsageLog: string[] = [];
+
+      while (turnCount < MAX_TURNS) {
+          
+          const config: any = {};
+
+          if (cacheName) {
+               // USE CACHE
+               // @ts-ignore
+               config.cachedContent = cacheName;
+          } else {
+               // FALLBACK
+               config.systemInstruction = fallbackSystemInstruction;
+               config.tools = [{ 
+                  functionDeclarations: AGENT_TOOLS 
+               }];
+          }
+
+          const modelParams: any = {
+              model: GEMINI_MODEL_REASONING,
+              contents: history,
+              config: config
+          };
+
+          console.log(`[Engine] Turn ${turnCount + 1}. Requesting ${GEMINI_MODEL_REASONING}... (Cache: ${!!cacheName})`);
+          
+          let response;
+          try {
+              response = await ai.models.generateContent(modelParams);
+          } catch (e: any) {
+              if (cacheName && (e.message?.includes('404') || e.message?.includes('not found'))) {
+                  console.warn("[Engine] Cache not found (expired?). Retrying without cache.");
+                  cacheName = undefined; // Clear invalid cache
+                  config.cachedContent = undefined;
+                  config.systemInstruction = fallbackSystemInstruction;
+                  config.tools = [{ 
+                      functionDeclarations: AGENT_TOOLS 
+                  }];
+                  response = await ai.models.generateContent(modelParams);
+              } else {
+                  throw e;
+              }
+          }
+
+          const candidate = response.candidates?.[0];
+          if (!candidate) throw new Error("Empty candidate in response");
+
+          // SAFETY & STOP REASON CHECK
+          if (candidate.finishReason && candidate.finishReason !== 'STOP') {
+             console.warn(`[Engine] Model stopped with reason: ${candidate.finishReason}`);
+             if (candidate.finishReason === 'SAFETY') {
+                 throw new Error("Model refused response due to Safety filters.");
+             }
+          }
+
+          const content = candidate.content;
+          if (!content) throw new Error("Empty content in response");
+
+          // Check for Function Calls
+          const functionCallPart = content.parts.find(p => p.functionCall);
+          
+          if (functionCallPart) {
+              const fc = functionCallPart.functionCall;
+              if(!fc) continue; 
+
+              console.log(`[Engine] Agent called tool: ${fc.name}`);
+              toolUsageLog.push(`Called tool: ${fc.name}`);
+
+              let toolResult;
+              if (fc.name === 'check_schedule_exception') {
+                  toolResult = await executeCheckSchedule(fc.args);
+              } else if (fc.name === 'check_weather') {
+                  toolResult = await executeCheckWeather(fc.args);
+              } else {
+                  toolResult = { error: "Unknown tool" };
+              }
+
+              history.push(content); 
+              history.push({
+                  role: 'function',
+                  parts: [{
+                      functionResponse: {
+                          name: fc.name,
+                          response: { result: toolResult }
+                      }
+                  }]
+              });
+              turnCount++;
+          } else {
+              // Final Answer
+              const text = response.text || "";
+              console.log(`[Engine] Raw Text Response (${text.length} chars):`, text);
+              
+              try {
+                  const cleanedText = cleanJson(text); // Handle Markdown JSON
+                  let result = JSON.parse(cleanedText) as OrchestratorOutput;
+                  
+                  // VALIDATION: Ensure critical fields exist
+                  if (!result.decision) {
+                      throw new Error("Parsed JSON missing 'decision' field");
+                  }
+
+                  if (toolUsageLog.length > 0) {
+                      result.reasoning = `[Tool Use: ${toolUsageLog.join(', ')}] ${result.reasoning || ''}`;
+                  }
+                  
+                  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+                  if (groundingChunks) {
+                      result.grounding_urls = groundingChunks.map((c: any) => c.web?.uri).filter((uri: any) => !!uri);
+                  }
+
+                  if (!result.message) result.message = { title: "Update", body: result.reasoning || "Analysis complete." };
+                  
+                  result.updated_execution_state = {
+                      last_run_by_category: nextRunTimes,
+                      last_visual_hash: currentVisualHash,
+                      cache_name: cacheName
+                  };
+
+                  return result;
+
+              } catch (jsonError: any) {
+                  // Fallback Force JSON
+                  console.log("[Engine] JSON Parse Failed or Validation Error:", jsonError.message);
+                  
+                  history.push(content);
+                  history.push({ role: 'user', parts: [{ text: "CRITICAL: The previous response was not valid JSON or missing the 'decision' field. Output ONLY valid JSON matching the schema." }] });
+                  
+                  try {
+                      const finalJsonResp = await ai.models.generateContent({
+                          model: GEMINI_MODEL_REASONING,
+                          contents: history,
+                          config: { responseMimeType: "application/json" }
+                      });
+
+                      const finalText = finalJsonResp.text || "";
+                      console.log("[Engine] Fallback JSON Text:", finalText);
+
+                      if (finalText) {
+                          const cleanedFallback = cleanJson(finalText);
+                          const finalRes = JSON.parse(cleanedFallback) as OrchestratorOutput;
+                          
+                          if (!finalRes.decision) finalRes.decision = "ALERT"; // Last resort default
+                          
+                          finalRes.updated_execution_state = {
+                              last_run_by_category: nextRunTimes,
+                              last_visual_hash: currentVisualHash,
+                              cache_name: cacheName
+                          };
+                          return finalRes;
+                      }
+                  } catch (fallbackError) {
+                      console.error("Fallback JSON generation failed:", fallbackError);
+                      break; 
+                  }
+                  break;
+              }
+          }
+      }
+      
+      throw new Error("Engine failed to generate valid JSON after multiple attempts.");
+
+  } catch (error: any) {
     console.error("MissedIt Engine Error:", error);
+    
+    // Improved error parsing to detect wrapped JSON errors
+    const errorMessage = error.message || JSON.stringify(error);
+    const isBillingError = errorMessage.includes("429") || errorMessage.includes("403") || errorMessage.includes("RESOURCE_EXHAUSTED");
+
     return {
       decision: "ALERT",
       urgency: "low",
-      message: { title: "Engine Error", body: "Processing failed." },
-      reasoning: "Exception in reasoning loop."
+      message: { 
+          title: isBillingError ? "API Error" : "Engine Error", 
+          body: isBillingError ? "Quota exceeded or Billing inactive." : `Processing failed: ${errorMessage.slice(0, 50)}...`
+      },
+      reasoning: `Exception in reasoning loop: ${errorMessage}`
     };
   }
 };

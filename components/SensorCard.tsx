@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { Activity, Wifi } from 'lucide-react';
 import { SensorEvent } from '../types';
@@ -40,7 +41,7 @@ const SensorCard: React.FC<SensorCardProps> = ({ name, location, recentEvents })
         </div>
       </div>
 
-      <div className="h-16 w-full mt-2">
+      <div className="h-16 w-full mt-2 min-h-[64px]">
         <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData}>
                 <defs>

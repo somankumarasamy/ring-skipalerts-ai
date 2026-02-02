@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   ShieldCheck, 
@@ -10,7 +11,7 @@ import {
   Zap
 } from 'lucide-react';
 import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE, DEMO_INTERVAL_MS, PROD_INTERVAL_MS } from '../constants';
-import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext, AgentMemory } from '../types';
+import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext, AgentMemory, ExecutionState } from '../types';
 import { runVisionAgent, runSensorAgent, runMissedItEngine, hasSignificantVisualChange } from '../services/missedItEngine';
 import SimulationPanel from './SimulationPanel';
 import RoutinesView from './RoutinesView';
@@ -43,13 +44,27 @@ const Dashboard: React.FC = () => {
     return saved ? JSON.parse(saved) : [];
   });
   
+  // Initialize alerts with "Fresh Start" logic (Filter out old Quota errors)
   const [alerts, setAlerts] = useState<OrchestratorOutput[]>(() => {
     const saved = localStorage.getItem('skipAlert_alerts');
-    return saved ? JSON.parse(saved) : [];
+    if (!saved) return [];
+    try {
+        const parsed = JSON.parse(saved);
+        // Clean up old "Quota" or "API Error" alerts so the new key has a fresh start
+        return parsed.filter((a: OrchestratorOutput) => 
+            !a.message?.title?.includes('API Quota') && 
+            !a.message?.title?.includes('API Error')
+        );
+    } catch (e) {
+        return [];
+    }
   });
   
   // MARATHON AGENT STATE (Continuity)
   const [agentMemory, setAgentMemory] = useState<AgentMemory | undefined>(undefined);
+  
+  // SMART EXECUTION STATE (Diffing & Caching)
+  const [executionState, setExecutionState] = useState<ExecutionState | undefined>(undefined);
 
   const [simulatedNotifications, setSimulatedNotifications] = useState<SimulatedNotification[]>([]);
 
@@ -118,6 +133,7 @@ const Dashboard: React.FC = () => {
       setRoutines([]);
       setUserProfile(null);
       setAgentMemory(undefined); // Reset memory
+      setExecutionState(undefined); // Reset caching
       localStorage.removeItem('skipAlert_logs');
       localStorage.removeItem('skipAlert_alerts');
       localStorage.removeItem('skipAlert_routines');
@@ -232,6 +248,31 @@ const Dashboard: React.FC = () => {
 
   // --- CORE LOGIC: Handle MissedIt Engine Output ---
   const handleEngineDecision = (decision: OrchestratorOutput) => {
+      
+      // Safety check for malformed responses
+      if (!decision || typeof decision.decision === 'undefined') {
+          console.error("Malformed Decision:", decision);
+          addLog('orchestrator', '⚠️ ERROR: Model returned malformed data.', decision);
+          setAlerts(prev => [{
+              decision: 'ALERT',
+              urgency: 'low',
+              message: { title: 'AI Processing Error', body: 'The engine returned an invalid response. See logs.' },
+              reasoning: `Raw Output: ${JSON.stringify(decision)}`
+          }, ...prev]);
+          return;
+      }
+
+      // 0. Update Execution State (Cache & Intervals)
+      if (decision.updated_execution_state) {
+          setExecutionState(decision.updated_execution_state);
+      }
+
+      if (decision.decision === 'SKIPPED_NO_CHANGE') {
+          // Log stealthily
+          console.log("Engine Skipped: No significant changes.");
+          return;
+      }
+
       // 1. Update Routines
       if (decision.routine_updates) {
           setRoutines(prev => prev.map(r => {
@@ -256,6 +297,19 @@ const Dashboard: React.FC = () => {
 
       // 3. Add Alert if necessary
       if (decision.decision === 'ALERT') {
+          // AUTO-PAUSE PROTECTION FOR 429 ERRORS
+          if (decision.message?.title?.includes("API Error") || decision.message?.body?.includes("Quota")) {
+              setIsMonitoring(false);
+              addLog('system', '⛔ Monitoring PAUSED due to API Rate Limits. Please wait a moment or check billing.');
+              setProcessingStatus('Paused (Quota Limit)');
+              setActiveTab('alerts'); // Force tab switch to see error
+
+              // HELP USER: Inject helpful link into the alert message body
+              if (decision.message) {
+                  decision.message.body = "Quota exceeded. Check Plan: https://aistudio.google.com/app/settings";
+              }
+          }
+
           setAlerts(prev => [decision, ...prev]);
           addLog('orchestrator', `ALERT: ${decision.message?.title || 'System Alert'}`, decision);
           
@@ -277,12 +331,12 @@ const Dashboard: React.FC = () => {
     if (isProcessing || !userProfile) return; 
     setIsProcessing(true);
     setProcessingStatus('Analyzing live feed...');
-    addLog('vision', 'Analyzing live webcam frame (Flash 3)...');
+    // addLog('vision', 'Analyzing live webcam frame (Flash 3)...');
 
     try {
         // 1. VISION (Cheap) - Always Run
         const visionOutput = await runVisionAgent(base64, undefined);
-        addLog('vision', `Live Obs: ${visionOutput.observations.map(o => o.object).join(', ')}`);
+        // addLog('vision', `Live Obs: ${visionOutput.observations.map(o => o.object).join(', ')}`);
 
         // 2. GATEKEEPER (Diffing & Timer)
         let shouldRunEngine = false;
@@ -292,9 +346,6 @@ const Dashboard: React.FC = () => {
             // HACKATHON MODE: Always run engine to show off features!
             shouldRunEngine = true;
             triggerReason = 'DEMO_MODE_FORCE';
-            // Optional: Still log if visual change happened for debugging
-            const changed = hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput);
-            if(changed) console.log("Visual change detected (Demo Mode)");
         } else {
             // PRODUCTION MODE: Strict cost saving
             const hasChanged = hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput);
@@ -310,7 +361,7 @@ const Dashboard: React.FC = () => {
 
         if (shouldRunEngine) {
             setProcessingStatus('Checking routines (Pro 3)...');
-            addLog('system', `${triggerReason}: Waking Pro Engine.`);
+            // addLog('system', `${triggerReason}: Waking Pro Engine.`);
             
             // DETERMINE CONTEXT (Use Simulated if available, else Real Time)
             const context = {
@@ -327,24 +378,51 @@ const Dashboard: React.FC = () => {
             };
             
             if (simulationContext?.isActive) {
-                addLog('system', `Using SIMULATED Context: ${context.day_of_week} at ${context.time_of_day}`);
+                // addLog('system', `Using SIMULATED Context: ${context.day_of_week} at ${context.time_of_day}`);
             }
 
             // 3. ORCHESTRATOR (Expensive) - Conditional Run
-            // INJECT MEMORY HERE
-            const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context, agentMemory);
+            // INJECT MEMORY & EXECUTION STATE HERE
+            const decision = await runMissedItEngine(
+                visionOutput, 
+                null, 
+                routines, 
+                userProfile, 
+                context, 
+                agentMemory,
+                executionState // Pass the intervals state!
+            );
             handleEngineDecision(decision);
             lastOrchestratorRunRef.current = Date.now();
         } else {
-            addLog('system', 'Scene stable. Skipping Pro Engine check (Cost Saving).');
+            // addLog('system', 'Scene stable. Skipping Pro Engine check (Cost Saving).');
         }
 
-    } catch (e) {
+    } catch (e: any) {
         console.error("Live processing error", e);
-        addLog('system', 'Error in live monitoring loop.');
+        // CRITICAL: Handle Quota Errors from Vision Agent
+        if (e.message?.includes('429') || e.message?.includes('Quota') || e.message?.includes('RESOURCE_EXHAUSTED')) {
+             setIsMonitoring(false);
+             addLog('system', '⛔ Monitoring PAUSED: API Quota Exceeded.');
+             setProcessingStatus('Paused (Quota Limit)');
+             setActiveTab('alerts');
+             setAlerts(prev => [...prev, {
+                 decision: 'ALERT',
+                 urgency: 'medium',
+                 message: { title: 'API Quota Hit', body: 'Monitoring paused. Check Plan: https://aistudio.google.com/app/settings' },
+                 reasoning: 'Rate limit exceeded during visual analysis.'
+             }]);
+        } else {
+             addLog('system', `Error in live monitoring loop: ${e.message}`);
+        }
     } finally {
         setIsProcessing(false);
-        setProcessingStatus('');
+        // Only clear status if not paused
+        if (!isMonitoring && processingStatus === 'Paused (Quota Limit)') {
+             // Do nothing, keep status
+        } else {
+            setProcessingStatus('');
+        }
     }
   };
 
@@ -411,30 +489,54 @@ const Dashboard: React.FC = () => {
       const visionOutput = visionTask ? await visionTask : null;
 
       if (visionOutput) {
-         addLog('vision', `Observation: ${visionOutput.observations.map((o: any) => o.object).join(', ')}`);
+         const obs = Array.isArray(visionOutput.observations) ? visionOutput.observations : [];
+         addLog('vision', `Observation: ${obs.map((o: any) => o.object).join(', ')}`);
       }
 
-      setProcessingStatus('MissedIt Engine reasoning...');
-      addLog('orchestrator', 'MissedIt Engine: Reasoning...');
+      setProcessingStatus('Reasoning (Gemini 3 Pro)...');
+      addLog('orchestrator', 'MissedIt Engine: Reasoning... (gemini-3-pro-preview)');
       const context = {
         ...scenario.mockData.context,
         system_time: new Date().toISOString()
       };
       
-      // INJECT MEMORY
-      const decision = await runMissedItEngine(visionOutput, sensorOutput, routines, userProfile, context, agentMemory);
+      // INJECT MEMORY & EXECUTION STATE
+      const decision = await runMissedItEngine(
+          visionOutput, 
+          sensorOutput, 
+          routines, 
+          userProfile, 
+          context, 
+          agentMemory,
+          executionState
+      );
+      
+      addLog('orchestrator', 'Response Received from LLM.');
       return decision;
     })();
 
     try {
       const decision = await Promise.race([scenarioPromise, timeoutPromise]) as OrchestratorOutput;
       handleEngineDecision(decision);
-    } catch (error) {
+    } catch (error: any) {
       console.error(error);
-      addLog('system', `Error: ${error instanceof Error ? error.message : 'Unknown error during simulation'}`);
+      if (error.message?.includes('429') || error.message?.includes('Quota') || error.message?.includes('RESOURCE_EXHAUSTED')) {
+         setProcessingStatus('Failed (Quota)');
+         addLog('system', '⛔ Scenario Failed: API Quota Exceeded.');
+         setAlerts(prev => [...prev, {
+             decision: 'ALERT',
+             urgency: 'low',
+             message: { title: 'Scenario Aborted', body: 'API Limit Reached. Check Plan: https://aistudio.google.com/app/settings' },
+             reasoning: 'Quota exceeded during simulation.'
+         }]);
+      } else {
+         addLog('system', `Error: ${error instanceof Error ? error.message : 'Unknown error during simulation'}`);
+      }
     } finally {
       setIsProcessing(false);
-      setProcessingStatus('');
+      if (processingStatus !== 'Failed (Quota)') {
+         setProcessingStatus('');
+      }
     }
   };
 
@@ -451,23 +553,34 @@ const Dashboard: React.FC = () => {
         setProcessingStatus('Vision Agent analyzing...');
         addLog('vision', 'Analyzing uploaded frame...');
         const visionOutput = await runVisionAgent(base64, undefined);
-        addLog('vision', `Found: ${visionOutput.observations.length} objects`);
+        addLog('vision', `Found: ${(visionOutput.observations || []).length} objects`);
 
-        setProcessingStatus('Checking context...');
+        setProcessingStatus('Checking context (Gemini 3 Pro)...');
         const context = {
            day_of_week: "Tuesday", // Default for uploads if not specified
            time_of_day: "12:00"
         };
-        // INJECT MEMORY
-        const decision = await runMissedItEngine(visionOutput, null, routines, userProfile, context, agentMemory);
+        // INJECT MEMORY & STATE
+        const decision = await runMissedItEngine(
+            visionOutput, 
+            null, 
+            routines, 
+            userProfile, 
+            context, 
+            agentMemory,
+            executionState
+        );
         handleEngineDecision(decision);
         
         setIsProcessing(false);
         setProcessingStatus('');
       };
       reader.readAsDataURL(file);
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      if (e.message?.includes('429') || e.message?.includes('Quota')) {
+        addLog('system', 'Error: API Quota Exceeded.');
+      }
       setIsProcessing(false);
       setProcessingStatus('');
     }
@@ -530,6 +643,12 @@ const Dashboard: React.FC = () => {
             <div className="flex items-center gap-1.5 ml-7 mt-0.5">
                 <BrainCircuit size={10} className="text-indigo-400" />
                 <span className="text-[10px] font-mono text-indigo-400 uppercase tracking-widest">Powered by MissedIt Engine</span>
+                {/* New Indicator */}
+                {executionState?.cache_name && (
+                    <span className="ml-2 bg-emerald-900/50 text-emerald-400 text-[9px] font-bold px-1.5 py-0.5 rounded border border-emerald-800 flex items-center gap-1">
+                        <Zap size={8} className="fill-emerald-400" /> CONTEXT CACHED
+                    </span>
+                )}
             </div>
           </div>
 
