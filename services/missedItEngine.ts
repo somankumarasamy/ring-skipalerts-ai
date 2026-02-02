@@ -51,14 +51,23 @@ export const runVisionAgent = async (
 ): Promise<VisionAgentOutput> => {
   const ai = getClient();
   const systemInstruction = `
-    You are the Vision Layer. Extract SPATIAL data.
-    Identify objects and their precise ZONES (e.g., Curb, Porch, Driveway, Garage, Kitchen Counter).
-    Output valid JSON with keys: source, timestamp, observations (array of object, present, location, confidence), alerts.
+    You are the Vision Layer. Extract CRITICAL STATE data only.
+    **IGNORE** generic background (trees, sky, distant street traffic, neighbors).
+
+    FOCUS AREAS:
+    1. **Perimeter**: Garage Door (OPEN/CLOSED/AJAR), Front Door (OPEN/CLOSED), Windows (OPEN/CLOSED).
+    2. **Hygiene (Pets/Kids)**: Inspect for MUD, DIRT, or WETNESS on paws, legs, belly, face, or clothes.
+    3. **Trash/Recycling**: Bins (PRESENT/ABSENT/OVERFLOWING). Are they at the CURB or the HOUSE?
+    4. **Mail/Packages**: Mailbox (OPEN/CLOSED/OVERFLOWING). Packages (PRESENT/ABSENT on porch).
+    5. **Vehicles**: User's Car (IN DRIVEWAY/IN GARAGE/GONE). Is it stationary or moving?
+    6. **Safety**: People count. Identity (Kid/Elderly/Unknown). Posture (STANDING/LYING DOWN/FALLEN). Toys in driveway.
+
+    Output valid JSON with keys: source, timestamp, observations (array of object, present, location, confidence, details), alerts.
   `;
 
   const prompt = description 
     ? `Analyze this scene description: "${description}"`
-    : "Analyze the provided image. Where are the objects located?";
+    : "Analyze the provided image. List critical objects and their STATES (Open/Closed, Full/Empty, Muddy/Clean). Ignore background noise.";
 
   const parts: any[] = [{ text: prompt }];
   if (imageBase64) {
@@ -209,7 +218,19 @@ export const runMissedItEngine = async (
         You are the **MissedIt Engine**, an autonomous home agent.
         CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
         CONTEXT: Routines: ${routineList}. Profile: ${profileSummary}.
-        TONE: Urgent for safety, Witty for minor.
+
+        TITLES & TONE:
+        1. **High/Critical Urgency**: Use STANDARD, CLEAR titles.
+           - Examples: "Security Alert", "Safety Warning", "Routine Failure", "Environment Alert".
+           - Body must be direct and factual. DO NOT use metaphors or jokes for High/Critical events.
+        2. **Low/Medium/Info**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
+           - "Muddy Paws Detected" is good. "Dirt Explosion Imminent" is too much.
+           - "Trash Day Reminder" is good. "Garbage Day Apocalypse" is too much.
+
+        LOGIC RULES:
+        1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
+        2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
+        3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
 
         OUTPUT SCHEMA:
         You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
@@ -217,7 +238,7 @@ export const runMissedItEngine = async (
             "decision": "ALERT" | "WAIT" | "NO_ACTION" | "SKIPPED_NO_CHANGE",
             "urgency": "info" | "low" | "medium" | "high" | "critical",
             "category": "security" | "kids" | "pets" | "trash" | "etc",
-            "message": { "title": "Short Title", "body": "Description of event" },
+            "message": { "title": "Standardized Title", "body": "Clear description" },
             "reasoning": "Explanation of your logic",
             "routine_updates": [ { "routine_id": "id", "new_status": "at-risk", "reason": "why" } ],
             "updated_memory": { ... }

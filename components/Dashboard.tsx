@@ -323,6 +323,7 @@ const Dashboard: React.FC = () => {
               setActiveTab('alerts');
           }
       } else {
+          // Log reasoning even if NO_ACTION so user knows why
           addLog('orchestrator', `MissedIt Engine Check: ${decision.decision}`, decision);
       }
   };
@@ -331,12 +332,23 @@ const Dashboard: React.FC = () => {
     if (isProcessing || !userProfile) return; 
     setIsProcessing(true);
     setProcessingStatus('Analyzing live feed...');
-    // addLog('vision', 'Analyzing live webcam frame (Flash 3)...');
-
+    
     try {
         // 1. VISION (Cheap) - Always Run
         const visionOutput = await runVisionAgent(base64, undefined);
-        // addLog('vision', `Live Obs: ${visionOutput.observations.map(o => o.object).join(', ')}`);
+        
+        // --- LOG VISION OUTPUT (User Request) ---
+        const obsList = visionOutput.observations?.map(o => {
+            let details = o.location;
+            if (o.object.toLowerCase().includes('door') || o.object.toLowerCase().includes('garage')) {
+                // Highlight door state if available
+                details += ` [${o.present ? 'VISIBLE' : 'NOT VISIBLE'}]`; 
+                // Note: Actual 'open/closed' state should come from the new Vision prompt logic if it puts it in 'object' name or 'details'
+            }
+            return `${o.object} @ ${details}`;
+        }).join(', ');
+        
+        addLog('vision', `Scanned: ${obsList || 'No objects detected'}`);
 
         // 2. GATEKEEPER (Diffing & Timer)
         let shouldRunEngine = false;
@@ -374,11 +386,12 @@ const Dashboard: React.FC = () => {
                     ? simulationContext.timeOfDay
                     : new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' }),
                 trigger: triggerReason,
-                is_simulation: !!simulationContext?.isActive
+                is_simulation: !!simulationContext?.isActive,
+                state_duration_hint: simulationContext?.simulatedDuration // PASS HINT TO ENGINE
             };
             
             if (simulationContext?.isActive) {
-                // addLog('system', `Using SIMULATED Context: ${context.day_of_week} at ${context.time_of_day}`);
+                // addLog('system', `Using SIMULATED Context: ${context.day_of_week} at ${context.time_of_day} (Duration: ${context.state_duration_hint})`);
             }
 
             // 3. ORCHESTRATOR (Expensive) - Conditional Run
@@ -447,7 +460,7 @@ const Dashboard: React.FC = () => {
       setIsWebcamMode(true); 
       setIsMonitoring(true);
       
-      addLog('system', `Simulating Context: ${context.dayOfWeek} @ ${context.timeOfDay}`);
+      addLog('system', `Simulating Context: ${context.dayOfWeek} @ ${context.timeOfDay} (Duration: ${context.simulatedDuration || 'Live'})`);
   };
 
   const handleRunScenario = async (scenario: Scenario) => {

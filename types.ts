@@ -207,6 +207,7 @@ export interface SimulationContext {
     isActive: boolean;
     dayOfWeek: string;
     timeOfDay: string; // "HH:MM" 24h format
+    simulatedDuration?: string; // e.g. "30 minutes", "2 hours" - HINT for the engine
 }
 
 export interface DemoClip {

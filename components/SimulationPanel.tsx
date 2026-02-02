@@ -1,5 +1,6 @@
+
 import React, { useState } from 'react';
-import { Play, Upload, Image as ImageIcon, Loader2, Calendar, Film, Clock, CheckCircle, Video, ChevronDown, ChevronRight, PlayCircle, MonitorPlay } from 'lucide-react';
+import { Play, Upload, Image as ImageIcon, Loader2, Calendar, Film, Clock, CheckCircle, Video, ChevronDown, ChevronRight, PlayCircle, MonitorPlay, Timer } from 'lucide-react';
 import { MOCK_SCENARIOS, DEMO_CLIPS } from '../constants';
 import { Scenario, SimulationContext, DemoClip } from '../types';
 
@@ -24,6 +25,8 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
   // Video Injection State
   const [simDay, setSimDay] = useState<string>('Friday');
   const [simTime, setSimTime] = useState<string>('08:00');
+  const [simDuration, setSimDuration] = useState<string>('Just started'); // NEW: Duration Hint
+
   const [videoFile, setVideoFile] = useState<File | null>(null);
   
   // Section toggle state (Default Trash open)
@@ -51,7 +54,8 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
           onInjectVideo(file, {
               isActive: true,
               dayOfWeek: simDay,
-              timeOfDay: simTime
+              timeOfDay: simTime,
+              simulatedDuration: simDuration
           });
       }
   };
@@ -64,16 +68,18 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
       onInjectVideo(videoPath, clip.context);
   };
 
-  const updateVideoContext = (newDay: string, newTime: string) => {
+  const updateVideoContext = (newDay: string, newTime: string, newDuration: string) => {
       setSimDay(newDay);
       setSimTime(newTime);
+      setSimDuration(newDuration);
       
       // If video is already loaded, update context immediately
       if (videoFile) {
            onInjectVideo(videoFile, {
               isActive: true,
               dayOfWeek: newDay,
-              timeOfDay: newTime
+              timeOfDay: newTime,
+              simulatedDuration: newDuration
           });
       }
   };
@@ -192,7 +198,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                         <select 
                             className="w-full bg-slate-800 text-xs text-white p-2 rounded border border-slate-700 outline-none"
                             value={simDay}
-                            onChange={(e) => updateVideoContext(e.target.value, simTime)}
+                            onChange={(e) => updateVideoContext(e.target.value, simTime, simDuration)}
                         >
                             {['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(d => (
                                 <option key={d} value={d}>{d}</option>
@@ -205,13 +211,31 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                             type="time" 
                             className="w-full bg-slate-800 text-xs text-white p-2 rounded border border-slate-700 outline-none"
                             value={simTime}
-                            onChange={(e) => updateVideoContext(simDay, e.target.value)}
+                            onChange={(e) => updateVideoContext(simDay, e.target.value, simDuration)}
                         />
+                    </div>
+                    {/* NEW: Duration Field */}
+                    <div className="space-y-1 col-span-2">
+                        <label className="text-[10px] text-slate-500 uppercase font-semibold flex items-center gap-1">
+                           <Timer size={10} /> State Duration (Time Warp)
+                        </label>
+                        <select 
+                            className="w-full bg-slate-800 text-xs text-white p-2 rounded border border-slate-700 outline-none"
+                            value={simDuration}
+                            onChange={(e) => updateVideoContext(simDay, simTime, e.target.value)}
+                        >
+                             <option value="Just started">Just started (Real-time)</option>
+                             <option value="15 minutes">15 Minutes</option>
+                             <option value="1 hour">1 Hour</option>
+                             <option value="4 hours">4 Hours</option>
+                             <option value="1 day">1 Day</option>
+                        </select>
+                        <p className="text-[9px] text-slate-500 italic">Simulate how long this state has been active.</p>
                     </div>
                 </div>
             </div>
 
-            <label className={`flex flex-col items-center justify-center w-full h-24 border-2 border-dashed rounded-lg cursor-pointer transition-colors relative ${videoFile ? 'border-green-500/50 bg-green-900/10' : 'border-slate-700 hover:border-blue-500/50 hover:bg-slate-800'}`}>
+            <label className={`flex flex-col items-center justify-center w-full h-24 border-2 border-dashed rounded-lg cursor-pointer transition-colors relative ${videoFile ? 'border-green-500/50 bg-green-900/10' : 'border-slate-700 hover:border-blue-500/50 hover:border-slate-500 hover:bg-slate-800'}`}>
                 <div className="flex flex-col items-center justify-center pt-2 pb-3">
                     {videoFile ? (
                         <>

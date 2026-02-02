@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { LayoutDashboard, Terminal, Webcam, Power, Cpu, Film } from 'lucide-react';
 import CameraCard from './CameraCard';
@@ -126,10 +127,10 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                         <div className="text-slate-600 text-center mt-10 italic">System ready. Waiting for input...</div>
                     )}
                     {logs.map((log) => (
-                        <div key={log.id} className="flex gap-2 animate-in fade-in duration-300">
-                            <span className="text-slate-600 shrink-0">[{log.timestamp}]</span>
+                        <div key={log.id} className="flex gap-2 animate-in fade-in duration-300 items-start">
+                            <span className="text-slate-600 shrink-0 mt-0.5">[{log.timestamp}]</span>
                             <div className="flex-1 min-w-0">
-                                <span className={`font-bold uppercase tracking-wider text-[10px] mr-2 px-1.5 py-0.5 rounded
+                                <span className={`font-bold uppercase tracking-wider text-[10px] mr-2 px-1.5 py-0.5 rounded inline-block mb-1
                                     ${log.type === 'vision' ? 'bg-purple-900/50 text-purple-400' : ''}
                                     ${log.type === 'sensor' ? 'bg-indigo-900/50 text-indigo-400' : ''}
                                     ${log.type === 'orchestrator' ? 'bg-blue-900/50 text-blue-400' : ''}
@@ -137,7 +138,14 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                                 `}>
                                     {log.type}
                                 </span>
-                                <span className="text-slate-300">{log.message}</span>
+                                <div className="text-slate-300 break-words">{log.message}</div>
+                                
+                                {/* REASONING DETAILS: Show why the Engine made a decision */}
+                                {log.details && log.type === 'orchestrator' && log.details.reasoning && (
+                                    <div className="mt-1 pl-2 border-l-2 border-slate-700 text-slate-500 italic">
+                                        "{log.details.reasoning}"
+                                    </div>
+                                )}
                             </div>
                         </div>
                     ))}

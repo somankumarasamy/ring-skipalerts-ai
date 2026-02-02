@@ -160,6 +160,20 @@ export const DEMO_CLIPS: DemoClip[] = [
         filename: 'garage_routine_sat.mp4',
         context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '14:00' }
     },
+    // NEW: User Provided Test Case
+    {
+        id: 'user_garage_test',
+        category: 'Garage',
+        title: 'User: Door Not Closed',
+        description: 'Custom test: Garage door left open at night.',
+        filename: 'garage_door_not_closed.mp4',
+        context: { 
+            isActive: true, 
+            dayOfWeek: 'Sunday', 
+            timeOfDay: '22:30',
+            simulatedDuration: '4 hours' // Force the engine to see this as "It's been open for 4 hours"
+        }
+    },
 
     // --- FUTURE / OTHER ---
     {
@@ -443,21 +457,16 @@ const TEMPLATES: RoutineTemplate[] = [
 ];
 
 export const generateRoutines = (profile: UserProfile): Routine[] => {
-  return TEMPLATES
-    .filter(t => !t.requiredCondition || t.requiredCondition(profile))
-    .map(t => {
-      const description = t.dynamicDescription ? t.dynamicDescription(profile) : t.description;
-      return {
-        id: t.id,
-        name: t.name,
-        category: t.category,
-        description: description,
-        status: 'healthy',
-        lastUpdated: 'System Init',
-        reason: undefined,
-        conditions: description
-      };
-    });
+  return TEMPLATES.filter((t) => 
+    t.requiredCondition ? t.requiredCondition(profile) : true
+  ).map((t) => ({
+    id: t.id,
+    name: t.name,
+    category: t.category,
+    description: t.dynamicDescription ? t.dynamicDescription(profile) : t.description,
+    status: 'healthy',
+    lastUpdated: new Date().toLocaleTimeString(),
+  }));
 };
 
 export const MOCK_SCENARIOS: Scenario[] = [
