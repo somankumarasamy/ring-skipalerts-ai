@@ -1,3 +1,4 @@
+
 import React from 'react';
 import { clsx } from 'clsx';
 import { AlertTriangle, Info, Bell, Siren } from 'lucide-react';
@@ -8,7 +9,9 @@ interface AlertBadgeProps {
 }
 
 const AlertBadge: React.FC<AlertBadgeProps> = ({ urgency, className }) => {
-  const styles = {
+  const safeUrgency = (urgency || 'info').toLowerCase();
+
+  const styles: Record<string, string> = {
     info: 'bg-blue-900/50 text-blue-200 border-blue-700',
     low: 'bg-green-900/50 text-green-200 border-green-700',
     medium: 'bg-yellow-900/50 text-yellow-200 border-yellow-700',
@@ -16,22 +19,26 @@ const AlertBadge: React.FC<AlertBadgeProps> = ({ urgency, className }) => {
     critical: 'bg-red-900/50 text-red-200 border-red-700 animate-pulse',
   };
 
-  const Icon = {
+  const IconMap: Record<string, React.ElementType> = {
     info: Info,
     low: Bell,
     medium: AlertTriangle,
     high: AlertTriangle,
     critical: Siren,
-  }[urgency];
+  };
+
+  // Fallback to Info if urgency is unknown
+  const Icon = IconMap[safeUrgency] || Info;
+  const styleClass = styles[safeUrgency] || styles['info'];
 
   return (
     <div className={clsx(
       'flex items-center gap-1.5 px-2 py-1 rounded-md border text-xs font-semibold uppercase tracking-wider',
-      styles[urgency],
+      styleClass,
       className
     )}>
       <Icon size={14} />
-      <span>{urgency}</span>
+      <span>{safeUrgency}</span>
     </div>
   );
 };

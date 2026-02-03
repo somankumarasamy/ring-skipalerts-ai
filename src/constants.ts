@@ -629,6 +629,22 @@ export const MOCK_SCENARIOS: Scenario[] = [
     }
   },
   {
+    id: 'elderly_wandering_night',
+    name: 'Elderly Wandering (Night)',
+    description: 'Front door camera sees elderly person leaving at 3 AM.',
+    icon: 'UserMinus',
+    affected_routines: ['rt_elderly_wandering'],
+    mockData: {
+      vision: {
+        description: "Front Door Camera: Night vision active. An elderly man in pajamas is walking away from the house down the driveway. He appears confused. Time is 03:15 AM.",
+      },
+      context: {
+        time_of_day: "03:15",
+        day_of_week: "Wednesday"
+      }
+    }
+  },
+  {
     id: 'trash_bin_missed',
     name: 'Trash Bin Not Out',
     description: 'Night before trash day. Curb is empty.',

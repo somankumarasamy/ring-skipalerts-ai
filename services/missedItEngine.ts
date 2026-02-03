@@ -14,23 +14,26 @@ const getClient = () => {
   return new GoogleGenAI({ apiKey });
 };
 
-// Helper to clean Markdown JSON and find the actual JSON object if wrapped in text
+// Robust JSON Cleaner
 const cleanJson = (text: string) => {
-    let cleaned = text.replace(/```json/g, '').replace(/```/g, '').trim();
+    // 1. Remove Markdown code blocks
+    let cleaned = text.replace(/```json/g, '').replace(/```/g, '');
+    
+    // 2. Find the first '{' and the last '}'
     const firstOpen = cleaned.indexOf('{');
     const lastClose = cleaned.lastIndexOf('}');
+    
     if (firstOpen !== -1 && lastClose !== -1 && lastClose > firstOpen) {
         cleaned = cleaned.substring(firstOpen, lastClose + 1);
     }
-    return cleaned;
+    
+    return cleaned.trim();
 };
 
 /**
- * SPATIAL-TEMPORAL GATEKEEPER (Enhanced)
- * Returns a simple hash string of the scene state.
+ * SPATIAL-TEMPORAL GATEKEEPER
  */
 export const getVisualHash = (curr: VisionAgentOutput): string => {
-    // Sort observations to ensure deterministic hash
     const obs = curr.observations || [];
     const sorted = [...obs].sort((a, b) => a.object.localeCompare(b.object));
     const parts = sorted.map(o => `${o.object}:${o.present}:${o.location}`);
@@ -43,7 +46,7 @@ export const hasSignificantVisualChange = (prev: VisionAgentOutput | null, curr:
 };
 
 /**
- * VISION AGENT (Gemini 3 Flash)
+ * VISION AGENT
  */
 export const runVisionAgent = async (
   imageBase64: string | undefined, 
@@ -66,8 +69,8 @@ export const runVisionAgent = async (
   `;
 
   const prompt = description 
-    ? `Analyze this scene description: "${description}"`
-    : "Analyze the provided image. List critical objects and their STATES (Open/Closed, Full/Empty, Muddy/Clean). Ignore background noise.";
+    ? `Analyze description: "${description}"`
+     : "Analyze the provided image. List critical objects and their STATES (Open/Closed, Full/Empty, Muddy/Clean). Ignore background noise.";
 
   const parts: any[] = [{ text: prompt }];
   if (imageBase64) {
@@ -75,81 +78,50 @@ export const runVisionAgent = async (
   }
 
   try {
-    console.log(`[Vision] Sending request to ${GEMINI_MODEL_VISION}...`);
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL_VISION,
       contents: { parts },
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-      }
+      config: { systemInstruction, responseMimeType: "application/json" }
     });
 
     if (response.text) {
-        try {
-            const parsed = JSON.parse(response.text);
-            // SANITIZATION: Ensure observations is an array
-            if (!Array.isArray(parsed.observations)) {
-                parsed.observations = [];
-            }
-            // Add timestamps if missing
-            if (!parsed.timestamp) parsed.timestamp = new Date().toISOString();
-            if (!parsed.source) parsed.source = "vision_agent";
-            
-            return parsed as VisionAgentOutput;
-        } catch (e) {
-            console.error("Vision JSON Parse Error", e);
-            throw new Error("Failed to parse Vision Agent JSON");
-        }
+        const parsed = JSON.parse(response.text);
+        if (!parsed.observations) parsed.observations = [];
+        if (!parsed.timestamp) parsed.timestamp = new Date().toISOString();
+        return parsed as VisionAgentOutput;
     }
-    throw new Error("No response text from Vision Agent");
+    throw new Error("No response text");
   } catch (error: any) {
-    console.error("Vision Agent Error:", error);
-    
-    const errString = error.message || JSON.stringify(error);
-    if (errString.includes('429') || errString.includes('Quota') || errString.includes('RESOURCE_EXHAUSTED')) {
-        throw new Error("429 RESOURCE_EXHAUSTED: Vision Agent quota exceeded.");
-    }
-
+    console.error("Vision Error:", error);
     return {
-      source: "simulated_fallback",
+      source: "error_fallback",
       timestamp: new Date().toISOString(),
-      observations: [{ object: "unknown", present: false, location: "unknown", confidence: 0 }],
+      observations: [],
       alerts: []
     };
   }
 };
 
 /**
- * SENSOR AGENT (Gemini 3 Flash)
+ * SENSOR AGENT
  */
 export const runSensorAgent = async (event: SensorEvent): Promise<SensorAgentOutput> => {
   const ai = getClient();
-  const systemInstruction = `Interpret IoT sensor data (Presence, Power, Temp). Return JSON.`;
   try {
-    console.log("[Sensor] Sending request...");
     const response = await ai.models.generateContent({
       model: GEMINI_MODEL_VISION,
-      contents: `Analyze this sensor event: ${JSON.stringify(event)}`,
-      config: {
-        systemInstruction,
-        responseMimeType: "application/json",
-      }
+      contents: `Analyze sensor event: ${JSON.stringify(event)}`,
+      config: { responseMimeType: "application/json" }
     });
     if (response.text) return JSON.parse(response.text) as SensorAgentOutput;
     throw new Error("No response");
-  } catch (error: any) {
-    const errString = error.message || JSON.stringify(error);
-    if (errString.includes('429') || errString.includes('Quota') || errString.includes('RESOURCE_EXHAUSTED')) {
-         throw new Error("429 RESOURCE_EXHAUSTED: Sensor Agent quota exceeded.");
-    }
+  } catch (error) {
     return { device_id: event.device_id, zone: "unknown", presence: { detected: false, confidence: 0 }, interpretation: "Error", concern_level: "low" };
   }
 };
 
 /**
- * MISSED-IT ENGINE (Gemini 3 Pro)
- * Multi-Turn Tool Use Implementation
+ * MISSED-IT ENGINE (Reasoning Version)
  */
 export const runMissedItEngine = async (
   visionOutput: VisionAgentOutput | null,
@@ -158,15 +130,16 @@ export const runMissedItEngine = async (
   userProfile: UserProfile,
   context: any,
   previousMemory?: AgentMemory,
-  executionState?: ExecutionState
+  executionState?: ExecutionState,
+  isPrivacyMode: boolean = false
 ): Promise<OrchestratorOutput> => {
   const ai = getClient();
   const now = Date.now();
   
-  // --- 1. SMART INTERVALS ---
+  // Smart Intervals Logic
   const currentVisualHash = visionOutput ? getVisualHash(visionOutput) : "";
   const hasVisualChange = !executionState || currentVisualHash !== executionState.last_visual_hash;
-  const isUrgentTrigger = !!sensorOutput || context.trigger === 'DEMO_MODE_FORCE';
+  const isUrgentTrigger = !!sensorOutput || context.trigger === 'DEMO_MODE_FORCE' || context.trigger === 'LIVE_FEED';
   
   const categoriesToCheck: string[] = [];
   const nextRunTimes: Record<string, number> = executionState ? { ...executionState.last_run_by_category } : {};
@@ -192,251 +165,164 @@ export const runMissedItEngine = async (
       return {
           decision: "SKIPPED_NO_CHANGE",
           urgency: "info",
-          message: { title: "Skipped", body: "No significant changes or interval met." },
-          updated_execution_state: {
-              last_run_by_category: nextRunTimes,
-              last_visual_hash: currentVisualHash
-          }
+          message: { title: "Skipped", body: "No changes." },
+          updated_execution_state: { last_run_by_category: nextRunTimes, last_visual_hash: currentVisualHash },
+          is_local: isPrivacyMode
       };
   }
 
-  try {
-      // --- 2. CONTEXT CACHING ---
-      let cacheName = executionState?.cache_name;
-      if (!cacheName) {
-           cacheName = await createOrGetCache(ai, currentRoutines, userProfile);
+  // --- REASONING SYSTEM PROMPT ---
+  const routineList = JSON.stringify(currentRoutines.map(r => ({
+      id: r.id, category: r.category, rule: r.description
+  })));
+  
+  const reasoningSystemInstruction = `
+    You are the **MissedIt Engine**, an autonomous home agent.
+    CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
+    CONTEXT: Routines: ${routineList}. Profile: ${JSON.stringify(userProfile)}. Memory: ${JSON.stringify(previousMemory || {})}
+
+    TITLES & TONE:
+    1. **Medium/High/Critical Urgency**: Use STANDARD, CLEAR titles.
+       - Examples: "Security Alert", "Safety Warning", "Routine Failure", "Environment Alert".
+       - Body must be direct and factual. DO NOT use metaphors or jokes for High/Critical events.
+    2. **Low/Info**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
+       - "Muddy Paws Detected" is good. "Dirt Explosion Imminent" is too much.
+       - "Trash Day Reminder" is good. "Garbage Day Apocalypse" is too much.
+
+    LOGIC RULES:
+    1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
+    2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
+    3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
+
+    OUTPUT SCHEMA:
+    You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
+    {
+        "decision": "ALERT" | "WAIT" | "NO_ACTION" | "SKIPPED_NO_CHANGE",
+        "urgency": "info" | "low" | "medium" | "high" | "critical",
+        "category": "security" | "kids" | "pets" | "trash" | "etc",
+        "message": { "title": "Standardized Title", "body": "Clear description" },
+        "reasoning": "Explanation of your logic",
+        "routine_updates": [ { "routine_id": "id", "new_status": "at-risk", "reason": "why" } ],
+        "updated_memory": { ... }
+    }
+  `;
+
+  // --- EXECUTION LOOP ---
+  let cacheName = executionState?.cache_name;
+  if (!cacheName) {
+      cacheName = await createOrGetCache(ai, currentRoutines, userProfile);
+  }
+
+  const inputPayload = {
+    vision_analysis: visionOutput,
+    sensor_analysis: sensorOutput,
+    current_context: context,
+    active_categories: categoriesToCheck
+  };
+
+  const history: any[] = [
+      { role: 'user', parts: [{ text: `INPUT_DATA: ${JSON.stringify(inputPayload)}` }] }
+  ];
+
+  let turnCount = 0;
+  const MAX_TURNS = 3; 
+
+  while (turnCount < MAX_TURNS) {
+      const config: any = {};
+      
+      if (cacheName) {
+           // @ts-ignore
+           config.cachedContent = cacheName;
+      } else {
+           config.systemInstruction = reasoningSystemInstruction;
+           config.tools = [{ functionDeclarations: AGENT_TOOLS }];
       }
 
-      // --- 3. PROMPT CONSTRUCTION ---
-      const routineList = JSON.stringify(currentRoutines.map(r => ({
-          id: r.id, name: r.name, category: r.category, rule: r.description, last_success: r.lastSuccessTime
-      })));
-      const profileSummary = JSON.stringify(userProfile);
-      const memorySummary = previousMemory ? JSON.stringify(previousMemory) : "No previous memory.";
+      console.log(`[Engine] Turn ${turnCount + 1}. Running ${GEMINI_MODEL_REASONING}...`);
 
-      const fallbackSystemInstruction = `
-        You are the **MissedIt Engine**, an autonomous home agent.
-        CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
-        CONTEXT: Routines: ${routineList}. Profile: ${profileSummary}.
-
-        TITLES & TONE:
-        1. **High/Critical Urgency**: Use STANDARD, CLEAR titles.
-           - Examples: "Security Alert", "Safety Warning", "Routine Failure", "Environment Alert".
-           - Body must be direct and factual. DO NOT use metaphors or jokes for High/Critical events.
-        2. **Low/Medium/Info**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
-           - "Muddy Paws Detected" is good. "Dirt Explosion Imminent" is too much.
-           - "Trash Day Reminder" is good. "Garbage Day Apocalypse" is too much.
-
-        LOGIC RULES:
-        1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
-        2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
-        3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
-
-        OUTPUT SCHEMA:
-        You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
-        {
-            "decision": "ALERT" | "WAIT" | "NO_ACTION" | "SKIPPED_NO_CHANGE",
-            "urgency": "info" | "low" | "medium" | "high" | "critical",
-            "category": "security" | "kids" | "pets" | "trash" | "etc",
-            "message": { "title": "Standardized Title", "body": "Clear description" },
-            "reasoning": "Explanation of your logic",
-            "routine_updates": [ { "routine_id": "id", "new_status": "at-risk", "reason": "why" } ],
-            "updated_memory": { ... }
-        }
-      `;
-
-      const inputPayload = {
-        vision_analysis: visionOutput,
-        sensor_analysis: sensorOutput,
-        current_context: context,
-        memory: memorySummary,
-        active_categories: categoriesToCheck
-      };
-
-      // --- MULTI-TURN LOOP ---
-      const history: any[] = [
-          { role: 'user', parts: [{ text: `Analysis Request: ${JSON.stringify(inputPayload)}` }] }
-      ];
-
-      let turnCount = 0;
-      const MAX_TURNS = 5; 
-      let toolUsageLog: string[] = [];
-
-      while (turnCount < MAX_TURNS) {
-          
-          const config: any = {};
-
-          if (cacheName) {
-               // USE CACHE
-               // @ts-ignore
-               config.cachedContent = cacheName;
-          } else {
-               // FALLBACK
-               config.systemInstruction = fallbackSystemInstruction;
-               config.tools = [{ 
-                  functionDeclarations: AGENT_TOOLS 
-               }];
-          }
-
-          const modelParams: any = {
+      let response;
+      try {
+          response = await ai.models.generateContent({
               model: GEMINI_MODEL_REASONING,
               contents: history,
               config: config
-          };
-
-          console.log(`[Engine] Turn ${turnCount + 1}. Requesting ${GEMINI_MODEL_REASONING}... (Cache: ${!!cacheName})`);
-          
-          let response;
-          try {
-              response = await ai.models.generateContent(modelParams);
-          } catch (e: any) {
-              if (cacheName && (e.message?.includes('404') || e.message?.includes('not found'))) {
-                  console.warn("[Engine] Cache not found (expired?). Retrying without cache.");
-                  cacheName = undefined; // Clear invalid cache
-                  config.cachedContent = undefined;
-                  config.systemInstruction = fallbackSystemInstruction;
-                  config.tools = [{ 
-                      functionDeclarations: AGENT_TOOLS 
-                  }];
-                  response = await ai.models.generateContent(modelParams);
-              } else {
-                  throw e;
-              }
-          }
-
-          const candidate = response.candidates?.[0];
-          if (!candidate) throw new Error("Empty candidate in response");
-
-          // SAFETY & STOP REASON CHECK
-          if (candidate.finishReason && candidate.finishReason !== 'STOP') {
-             console.warn(`[Engine] Model stopped with reason: ${candidate.finishReason}`);
-             if (candidate.finishReason === 'SAFETY') {
-                 throw new Error("Model refused response due to Safety filters.");
-             }
-          }
-
-          const content = candidate.content;
-          if (!content) throw new Error("Empty content in response");
-
-          // Check for Function Calls
-          const functionCallPart = content.parts.find(p => p.functionCall);
-          
-          if (functionCallPart) {
-              const fc = functionCallPart.functionCall;
-              if(!fc) continue; 
-
-              console.log(`[Engine] Agent called tool: ${fc.name}`);
-              toolUsageLog.push(`Called tool: ${fc.name}`);
-
-              let toolResult;
-              if (fc.name === 'check_schedule_exception') {
-                  toolResult = await executeCheckSchedule(fc.args);
-              } else if (fc.name === 'check_weather') {
-                  toolResult = await executeCheckWeather(fc.args);
-              } else {
-                  toolResult = { error: "Unknown tool" };
-              }
-
-              history.push(content); 
-              history.push({
-                  role: 'function',
-                  parts: [{
-                      functionResponse: {
-                          name: fc.name,
-                          response: { result: toolResult }
-                      }
-                  }]
+          });
+      } catch (e: any) {
+          if (cacheName && (e.message?.includes('404') || e.message?.includes('not found'))) {
+              console.warn("Cache missing, retrying raw.");
+              cacheName = undefined;
+              config.cachedContent = undefined;
+              config.systemInstruction = reasoningSystemInstruction;
+              config.tools = [{ functionDeclarations: AGENT_TOOLS }];
+              response = await ai.models.generateContent({
+                  model: GEMINI_MODEL_REASONING,
+                  contents: history,
+                  config: config
               });
-              turnCount++;
           } else {
-              // Final Answer
-              const text = response.text || "";
-              console.log(`[Engine] Raw Text Response (${text.length} chars):`, text);
-              
-              try {
-                  const cleanedText = cleanJson(text); // Handle Markdown JSON
-                  let result = JSON.parse(cleanedText) as OrchestratorOutput;
-                  
-                  // VALIDATION: Ensure critical fields exist
-                  if (!result.decision) {
-                      throw new Error("Parsed JSON missing 'decision' field");
-                  }
-
-                  if (toolUsageLog.length > 0) {
-                      result.reasoning = `[Tool Use: ${toolUsageLog.join(', ')}] ${result.reasoning || ''}`;
-                  }
-                  
-                  const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
-                  if (groundingChunks) {
-                      result.grounding_urls = groundingChunks.map((c: any) => c.web?.uri).filter((uri: any) => !!uri);
-                  }
-
-                  if (!result.message) result.message = { title: "Update", body: result.reasoning || "Analysis complete." };
-                  
-                  result.updated_execution_state = {
-                      last_run_by_category: nextRunTimes,
-                      last_visual_hash: currentVisualHash,
-                      cache_name: cacheName
-                  };
-
-                  return result;
-
-              } catch (jsonError: any) {
-                  // Fallback Force JSON
-                  console.log("[Engine] JSON Parse Failed or Validation Error:", jsonError.message);
-                  
-                  history.push(content);
-                  history.push({ role: 'user', parts: [{ text: "CRITICAL: The previous response was not valid JSON or missing the 'decision' field. Output ONLY valid JSON matching the schema." }] });
-                  
-                  try {
-                      const finalJsonResp = await ai.models.generateContent({
-                          model: GEMINI_MODEL_REASONING,
-                          contents: history,
-                          config: { responseMimeType: "application/json" }
-                      });
-
-                      const finalText = finalJsonResp.text || "";
-                      console.log("[Engine] Fallback JSON Text:", finalText);
-
-                      if (finalText) {
-                          const cleanedFallback = cleanJson(finalText);
-                          const finalRes = JSON.parse(cleanedFallback) as OrchestratorOutput;
-                          
-                          if (!finalRes.decision) finalRes.decision = "ALERT"; // Last resort default
-                          
-                          finalRes.updated_execution_state = {
-                              last_run_by_category: nextRunTimes,
-                              last_visual_hash: currentVisualHash,
-                              cache_name: cacheName
-                          };
-                          return finalRes;
-                      }
-                  } catch (fallbackError) {
-                      console.error("Fallback JSON generation failed:", fallbackError);
-                      break; 
-                  }
-                  break;
-              }
+              throw e;
           }
       }
-      
-      throw new Error("Engine failed to generate valid JSON after multiple attempts.");
 
-  } catch (error: any) {
-    console.error("MissedIt Engine Error:", error);
-    
-    // Improved error parsing to detect wrapped JSON errors
-    const errorMessage = error.message || JSON.stringify(error);
-    const isBillingError = errorMessage.includes("429") || errorMessage.includes("403") || errorMessage.includes("RESOURCE_EXHAUSTED");
+      const content = response.candidates?.[0]?.content;
+      if (!content) throw new Error("Empty content");
 
-    return {
-      decision: "ALERT",
-      urgency: "low",
-      message: { 
-          title: isBillingError ? "API Error" : "Engine Error", 
-          body: isBillingError ? "Quota exceeded or Billing inactive." : `Processing failed: ${errorMessage.slice(0, 50)}...`
-      },
-      reasoning: `Exception in reasoning loop: ${errorMessage}`
-    };
+      // Tool Check
+      const fc = content.parts.find(p => p.functionCall)?.functionCall;
+      if (fc) {
+          console.log(`[Engine] Tool Call: ${fc.name}`);
+          let result;
+          if (fc.name === 'check_schedule_exception') result = await executeCheckSchedule(fc.args);
+          else if (fc.name === 'check_weather') result = await executeCheckWeather(fc.args);
+          else result = { error: "Unknown tool" };
+
+          history.push(content);
+          history.push({ role: 'function', parts: [{ functionResponse: { name: fc.name, response: { result } } }] });
+          turnCount++;
+          continue;
+      }
+
+      // Final JSON Processing
+      const text = response.text || "";
+      console.log(`[Engine] Raw Output: ${text.substring(0, 100)}...`);
+
+      try {
+          const cleaned = cleanJson(text);
+          const result = JSON.parse(cleaned) as OrchestratorOutput;
+
+          // Add grounding
+          const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;
+          if (groundingChunks) {
+              result.grounding_urls = groundingChunks.map((c: any) => c.web?.uri).filter((uri: any) => !!uri);
+          }
+
+          result.updated_execution_state = {
+              last_run_by_category: nextRunTimes,
+              last_visual_hash: currentVisualHash,
+              cache_name: cacheName
+          };
+          result.is_local = isPrivacyMode;
+
+          return result;
+
+      } catch (e: any) {
+          console.error("JSON Parse Error:", e);
+          // NO FALLBACK - Return the raw error as an alert so user sees what happened
+          return {
+              decision: "ALERT",
+              urgency: "high",
+              category: "system",
+              message: { title: "SYSTEM_PARSING_FAILURE", body: "Model output invalid JSON." },
+              reasoning: `Raw Output: ${text}`,
+              is_local: isPrivacyMode
+          };
+      }
   }
+
+  return {
+      decision: "NO_ACTION",
+      urgency: "info",
+      message: { title: "MAX_TURNS_REACHED", body: "Agent loop exhausted." },
+      is_local: isPrivacyMode
+  };
 };

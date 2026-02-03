@@ -11,13 +11,11 @@ export interface SensorEvent {
     zone?: string;
     temperature_c?: number;
     humidity?: number;
-    // New Smart Plug / Appliance Data
     power_watts?: number;
-    appliance_type?: string; // e.g., 'heater', 'dishwasher', 'vacuum'
-    duration_seconds?: number; // How long has it been in this state?
+    appliance_type?: string; 
+    duration_seconds?: number; 
     battery_level?: number;
-    status?: string; // e.g., 'docked', 'cleaning', 'stuck', 'error', 'open', 'closed', 'unlocked'
-    // Pet Flap Specifics
+    status?: string; 
     flap_state?: 'locked' | 'unlocked' | 'swinging_in' | 'swinging_out';
     pet_id?: string;
     [key: string]: any;
@@ -31,7 +29,7 @@ export interface VisionObservation {
   posture?: string;
   movement?: string;
   confidence: number;
-  details?: string; // e.g. "Overflowing", "Covered in snow", "Muddy", "Wet"
+  details?: string; 
 }
 
 export interface VisionAgentOutput {
@@ -50,7 +48,7 @@ export interface SensorAgentOutput {
     duration_in_zone?: string;
     movement_level?: string;
   };
-  power_analysis?: string; // New for Smart Plugs
+  power_analysis?: string;
   interpretation: string;
   concern_level: 'low' | 'medium' | 'high';
 }
@@ -59,8 +57,6 @@ export interface AlertMessage {
   title: string;
   body: string;
 }
-
-// --- USER PROFILE & CONFIGURATION ---
 
 export interface NotificationConfig {
   phoneNumber: string;
@@ -90,7 +86,7 @@ export interface UserProfile {
     hasSmartPlugs: boolean; 
     hasRobotVacuum: boolean; 
   };
-  notifications: NotificationConfig; // New Field
+  notifications: NotificationConfig;
   schedules: {
     trashDay: string; 
     trashPickupTime: string; 
@@ -100,8 +96,6 @@ export interface UserProfile {
   };
   zones: string[]; 
 }
-
-// --- ROUTINE INTELLIGENCE TYPES ---
 
 export type RoutineStatus = 'healthy' | 'at-risk' | 'missed' | 'inactive';
 export type RoutineCategory = 'security' | 'trash' | 'kids' | 'elderly' | 'pets' | 'maintenance' | 'vehicles' | 'utilities' | 'deliveries' | 'automation';
@@ -113,9 +107,9 @@ export interface Routine {
   description: string;
   status: RoutineStatus;
   lastUpdated: string;
-  lastSuccessTime?: string; // For pattern matching
-  reason?: string; // Why is it in this status?
-  conditions?: string; // Human readable condition derived from profile
+  lastSuccessTime?: string; 
+  reason?: string; 
+  conditions?: string; 
 }
 
 export interface RoutineUpdate {
@@ -124,14 +118,13 @@ export interface RoutineUpdate {
   reason: string;
 }
 
-// --- MARATHON AGENT MEMORY ---
 export interface AgentMemory {
   last_check_time: string;
-  tracked_objects: Record<string, { // e.g., "package_123"
+  tracked_objects: Record<string, { 
       first_seen: string;
       last_seen: string;
       location: string;
-      status: string; // "stationary", "moved", "gone"
+      status: string; 
   }>;
   pending_threats: Array<{
       id: string;
@@ -141,19 +134,15 @@ export interface AgentMemory {
   }>;
 }
 
-// NEW: Smart Execution State for Diffing & Intervals
 export interface ExecutionState {
-  last_run_by_category: Record<RoutineCategory, number>; // timestamp
-  last_visual_hash: string; // Simplified string of what was last seen
-  cache_name?: string; // Google GenAI Cached Content Resource Name
+  last_run_by_category: Record<RoutineCategory, number>; 
+  last_visual_hash: string; 
+  cache_name?: string; 
   cache_expires_at?: number;
 }
 
 export interface OrchestratorOutput {
-  // Routine Intelligence Updates
   routine_updates?: RoutineUpdate[];
-  
-  // Traditional Alerting (for high/critical urgency)
   decision: 'ALERT' | 'WAIT' | 'NO_ACTION' | 'SKIPPED_NO_CHANGE';
   urgency: 'info' | 'low' | 'medium' | 'high' | 'critical';
   category?: string;
@@ -161,21 +150,20 @@ export interface OrchestratorOutput {
   recommended_action?: string;
   data_sources?: string[];
   reasoning?: string;
-  grounding_urls?: string[]; // URLs from Google Search if used
+  grounding_urls?: string[]; 
+  is_local?: boolean; // NEW: Indicates if processed on simulated edge
   
-  // Memory Update (The Agent passes this back to the System)
   updated_memory?: AgentMemory;
-  
-  // State Update (The Engine passes this back to update intervals)
   updated_execution_state?: ExecutionState;
 }
 
 export interface SystemLog {
   id: string;
   timestamp: string;
-  type: 'vision' | 'sensor' | 'orchestrator' | 'system' | 'notification' | 'cache';
+  type: 'vision' | 'sensor' | 'orchestrator' | 'system' | 'notification' | 'cache' | 'edge';
   message: string;
   details?: any;
+  is_local?: boolean; // NEW
 }
 
 export interface CameraConfig {
@@ -192,10 +180,10 @@ export interface Scenario {
   name: string;
   description: string;
   icon: string;
-  affected_routines?: string[]; // IDs of routines this scenario impacts
+  affected_routines?: string[]; 
   mockData: {
     vision?: {
-      description: string; // Used to prompt Gemini if no image
+      description: string; 
       imageUrl?: string;
     };
     sensor?: SensorEvent;
@@ -206,15 +194,15 @@ export interface Scenario {
 export interface SimulationContext {
     isActive: boolean;
     dayOfWeek: string;
-    timeOfDay: string; // "HH:MM" 24h format
-    simulatedDuration?: string; // e.g. "30 minutes", "2 hours" - HINT for the engine
+    timeOfDay: string; 
+    simulatedDuration?: string; 
 }
 
 export interface DemoClip {
     id: string;
-    category: 'Trash' | 'Mail' | 'Garage' | 'Kids' | 'Pets' | 'Other'; // NEW
+    category: 'Trash' | 'Mail' | 'Garage' | 'Kids' | 'Pets' | 'Other'; 
     title: string;
     description: string;
-    filename: string; // e.g., 'trash.mp4' (Must be in public/videos/)
+    filename: string; 
     context: SimulationContext;
 }

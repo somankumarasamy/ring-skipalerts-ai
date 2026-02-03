@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { Smartphone, Bell, Phone, MessageSquare, X, Siren } from 'lucide-react';
 
@@ -24,13 +25,13 @@ const NotificationToast: React.FC<NotificationToastProps> = ({ notifications, on
           key={notif.id}
           className={`pointer-events-auto transform transition-all duration-500 animate-in slide-in-from-right fade-in rounded-xl shadow-2xl border backdrop-blur-md overflow-hidden ${
              notif.type === 'call' 
-             ? 'bg-red-950/90 border-red-500 shadow-red-900/50' 
-             : 'bg-slate-900/90 border-slate-700'
+             ? 'bg-red-600 border-red-500 shadow-red-900/50' // Updated: Solid red background for call
+             : 'bg-slate-900/95 border-slate-700'
           }`}
         >
           {/* Header simulating phone UI */}
-          <div className={`px-3 py-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider border-b ${
-              notif.type === 'call' ? 'bg-red-900/50 border-red-800 text-red-200' : 'bg-slate-950/50 border-slate-800 text-slate-400'
+          <div className={`px-3 py-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider ${
+              notif.type === 'call' ? 'bg-red-700/50 border-b border-red-500/50 text-white' : 'bg-slate-950/50 border-b border-slate-800 text-slate-400'
           }`}>
              <div className="flex items-center gap-1.5">
                 {notif.type === 'push' && <><Bell size={10} /> SKIPALERT • APP</>}
@@ -42,24 +43,24 @@ const NotificationToast: React.FC<NotificationToastProps> = ({ notifications, on
 
           <div className="p-3">
              <div className="flex justify-between items-start mb-1">
-                 <h4 className={`text-sm font-semibold ${notif.type === 'call' ? 'text-white' : 'text-slate-200'}`}>
-                    {notif.title}
+                 <h4 className={`text-sm font-bold leading-tight ${notif.type === 'call' ? 'text-white text-base' : 'text-slate-200'}`}>
+                    {notif.type === 'call' ? 'SkipAlert Security' : notif.title}
                  </h4>
-                 <button onClick={() => onDismiss(notif.id)} className="text-slate-500 hover:text-white">
+                 <button onClick={() => onDismiss(notif.id)} className={`${notif.type === 'call' ? 'text-red-200 hover:text-white' : 'text-slate-500 hover:text-white'}`}>
                     <X size={14} />
                  </button>
              </div>
              
              {/* Dynamic Content Rendering */}
-             <div className={`text-xs leading-relaxed ${notif.type === 'call' ? 'text-red-100' : 'text-slate-400'}`}>
+             <div className={`text-xs leading-relaxed mt-1 ${notif.type === 'call' ? 'text-white' : 'text-slate-400'}`}>
                 {notif.message.includes('ESCALATION LEVEL') ? (
-                    <div className="mt-1 bg-red-600/20 border border-red-500/50 rounded p-2 flex gap-2 items-start">
-                        <Siren size={16} className="text-red-400 shrink-0 mt-0.5 animate-pulse" />
+                    <div className="mt-2 bg-red-800/80 border border-red-400/50 rounded-lg p-3 flex gap-3 items-start shadow-inner">
+                        <Siren size={20} className="text-white shrink-0 mt-0.5 animate-pulse" />
                         <div>
-                            <span className="block font-bold text-red-300 uppercase tracking-tight">
+                            <span className="block font-black text-white uppercase tracking-tight text-xs mb-0.5">
                                 {notif.message.split(':')[0]}
                             </span>
-                            <span className="text-red-200/80">
+                            <span className="text-white/90 text-[11px] font-medium leading-tight block">
                                 {notif.message.split(':')[1] || "Automated safety call initiated."}
                             </span>
                         </div>
@@ -71,12 +72,12 @@ const NotificationToast: React.FC<NotificationToastProps> = ({ notifications, on
 
              {/* Action buttons for Call simulation */}
              {notif.type === 'call' && (
-                 <div className="mt-3 grid grid-cols-2 gap-2">
-                     <button className="bg-red-600 hover:bg-red-500 text-white text-xs font-bold py-2 rounded animate-pulse shadow-lg">
-                        DECLINE
+                 <div className="mt-4 grid grid-cols-2 gap-3">
+                     <button onClick={() => onDismiss(notif.id)} className="bg-red-500 hover:bg-red-400 text-white text-xs font-black py-2.5 rounded shadow-lg transition-transform active:scale-95 uppercase tracking-wide">
+                        Decline
                      </button>
-                     <button className="bg-green-600 hover:bg-green-500 text-white text-xs font-bold py-2 rounded animate-pulse shadow-lg">
-                        ANSWER
+                     <button onClick={() => onDismiss(notif.id)} className="bg-green-500 hover:bg-green-400 text-white text-xs font-black py-2.5 rounded shadow-lg transition-transform active:scale-95 uppercase tracking-wide">
+                        Answer
                      </button>
                  </div>
              )}
