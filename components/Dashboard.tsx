@@ -298,13 +298,17 @@ const Dashboard: React.FC = () => {
     </button>
   );
 
+  // New Toggle Mode Logic with strict monitoring cleanup
   const toggleMode = (mode: 'cloud' | 'edge') => {
       if (mode === 'edge') {
           setIsPrivacyMode(true);
+          // FORCE STOP MONITORING
           setIsMonitoring(false);
           setIsWebcamMode(false);
+          addLog('system', 'Switching to Edge-Privacy Mode. Monitoring stopped.', null, true);
       } else {
           setIsPrivacyMode(false);
+          addLog('system', 'Switching to Cloud Mode.');
       }
   };
 
@@ -312,7 +316,7 @@ const Dashboard: React.FC = () => {
     <div className="flex h-screen w-full bg-slate-950 text-slate-200 overflow-hidden relative">
       <NotificationToast notifications={simulatedNotifications} onDismiss={handleDismissNotification} />
       
-      {/* Privacy Mode Overlay */}
+      {/* Privacy Mode Overlay - Replaces the content when active */}
       {isPrivacyMode && (
           <div className="absolute top-16 left-80 right-0 z-30 bg-emerald-950/95 border-b border-emerald-500/30 text-emerald-100 px-6 py-4 flex items-center justify-center shadow-2xl backdrop-blur-md">
               <div className="max-w-4xl flex items-start gap-4 text-center md:text-left">
@@ -360,7 +364,7 @@ const Dashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-4">
-             {/* Cloud vs Edge Toggle */}
+             {/* Cloud vs Edge Toggle - Segmented Control Style */}
              <div className="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
                 <button 
                     onClick={() => toggleMode('cloud')}
@@ -409,7 +413,6 @@ const Dashboard: React.FC = () => {
             )}
         </div>
       </div>
-      {/* Restored missing conditional rendering of OnboardingWizard */}
       {!userProfile && <OnboardingWizard onComplete={handleOnboardingComplete} />}
     </div>
   );

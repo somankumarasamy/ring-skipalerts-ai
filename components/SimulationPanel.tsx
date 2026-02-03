@@ -24,16 +24,16 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
   onSwitchToCloud
 }) => {
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
-  const [activeClipId, setActiveClipId] = useState<string | null>(null); // NEW: Track active video clip
+  const [activeClipId, setActiveClipId] = useState<string | null>(null); 
   
   // Video Injection State
   const [simDay, setSimDay] = useState<string>('Friday');
   const [simTime, setSimTime] = useState<string>('08:00');
-  const [simDuration, setSimDuration] = useState<string>('Just started'); // NEW: Duration Hint
+  const [simDuration, setSimDuration] = useState<string>('Just started'); 
 
   const [videoFile, setVideoFile] = useState<File | null>(null);
   
-  // Section toggle state (Default closed)
+  // DEFAULT COLLAPSED
   const [openCategory, setOpenCategory] = useState<string | null>(null);
 
   const handleScenarioClick = (scenario: Scenario) => {
@@ -98,11 +98,11 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
         <p className="text-sm text-slate-400 mt-1">Inject events to test agent reasoning.</p>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 space-y-6 flex flex-col">
         
         {isPrivacyMode ? (
-            <div className="bg-slate-950/50 p-6 rounded-xl border border-slate-800 flex flex-col items-center text-center space-y-4">
-                <div className="p-3 bg-slate-800 rounded-full">
+            <div className="bg-slate-950/50 p-6 rounded-xl border border-slate-800 flex flex-col items-center text-center space-y-4 my-auto">
+                <div className="p-3 bg-slate-800 rounded-full border border-slate-700">
                     <Lock size={24} className="text-slate-400" />
                 </div>
                 <h3 className="text-white font-semibold">Simulator Disabled</h3>
@@ -112,7 +112,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                 </p>
                 <button 
                     onClick={onSwitchToCloud}
-                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition-colors shadow-lg"
+                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-xs font-bold transition-colors shadow-lg w-full justify-center"
                 >
                     <Cloud size={14} /> Switch to Cloud Mode
                 </button>
@@ -147,7 +147,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                                             return (
                                                 <button
                                                     key={clip.id}
-                                                    disabled={isProcessing && !isActive} // Disable others while processing? Optional.
+                                                    disabled={isProcessing && !isActive} 
                                                     onClick={() => handleDemoClipClick(clip)}
                                                     className={`w-full text-left p-2.5 rounded-lg border transition-all group flex items-start gap-3 relative overflow-hidden ${
                                                         isActive 
@@ -268,7 +268,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                                     onChange={(e) => updateVideoContext(simDay, e.target.value, simDuration)}
                                 />
                             </div>
-                            {/* NEW: Duration Field */}
+                            {/* Duration Field */}
                             <div className="space-y-1 col-span-2">
                                 <label className="text-[10px] text-slate-500 uppercase font-semibold flex items-center gap-1">
                                 <Timer size={10} /> State Duration (Time Warp)

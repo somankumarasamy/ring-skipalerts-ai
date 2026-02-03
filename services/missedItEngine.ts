@@ -70,7 +70,7 @@ export const runVisionAgent = async (
 
   const prompt = description 
     ? `Analyze description: "${description}"`
-     : "Analyze the provided image. List critical objects and their STATES (Open/Closed, Full/Empty, Muddy/Clean). Ignore background noise.";
+    : "Analyze image. List critical objects (people, pets, vehicles, packages, doors) and their states.";
 
   const parts: any[] = [{ text: prompt }];
   if (imageBase64) {
@@ -181,11 +181,28 @@ export const runMissedItEngine = async (
     CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
     CONTEXT: Routines: ${routineList}. Profile: ${JSON.stringify(userProfile)}. Memory: ${JSON.stringify(previousMemory || {})}
 
+    URGENCY STANDARDS (STRICT):
+    - **CRITICAL**: Threat to life or severe safety risk.
+        * Kids missing/late > 30 mins.
+        * Elderly fall detected or missing at night.
+        * Pets locked outside in EXTREME weather (Freezing/Heat).
+        * Fire/Smoke/Water Leak.
+    - **HIGH**: Security breach or urgent attention needed.
+        * Garage/Door open at night.
+        * Kids missing/late < 30 mins.
+        * Stranger detection.
+    - **MEDIUM**: Routine failure requiring action today.
+        * Trash missed, Mail overflow, Muddy dog indoors.
+    - **LOW**: Gentle reminders / Minor routine deviations.
+        * Package left on porch < 4 hours.
+        * Mail check reminder.
+        * Appliance finished/unused.
+    
     TITLES & TONE:
-    1. **Medium/High/Critical Urgency**: Use STANDARD, CLEAR titles.
+    1. **High/Critical Urgency**: Use STANDARD, CLEAR titles.
        - Examples: "Security Alert", "Safety Warning", "Routine Failure", "Environment Alert".
        - Body must be direct and factual. DO NOT use metaphors or jokes for High/Critical events.
-    2. **Low/Info**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
+    2. **Medium/Low Urgency**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
        - "Muddy Paws Detected" is good. "Dirt Explosion Imminent" is too much.
        - "Trash Day Reminder" is good. "Garbage Day Apocalypse" is too much.
 
@@ -193,12 +210,15 @@ export const runMissedItEngine = async (
     1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
     2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
     3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
+    4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
+    5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
+    6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
 
     OUTPUT SCHEMA:
     You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
     {
         "decision": "ALERT" | "WAIT" | "NO_ACTION" | "SKIPPED_NO_CHANGE",
-        "urgency": "info" | "low" | "medium" | "high" | "critical",
+        "urgency": "low" | "medium" | "high" | "critical",
         "category": "security" | "kids" | "pets" | "trash" | "etc",
         "message": { "title": "Standardized Title", "body": "Clear description" },
         "reasoning": "Explanation of your logic",

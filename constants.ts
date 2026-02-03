@@ -33,7 +33,6 @@ export const INITIAL_CAMERAS: CameraConfig[] = [
 ];
 
 // --- HACKATHON DEMO VIDEOS ---
-// Rename your files in public/videos/ to match these filenames
 export const DEMO_CLIPS: DemoClip[] = [
     // --- TRASH USE CASE (5 Videos) ---
     {
@@ -167,12 +166,7 @@ export const DEMO_CLIPS: DemoClip[] = [
         title: 'User: Door Not Closed',
         description: 'Custom test: Garage door left open at night.',
         filename: 'garage_door_not_closed.mp4',
-        context: { 
-            isActive: true, 
-            dayOfWeek: 'Sunday', 
-            timeOfDay: '22:30',
-            simulatedDuration: '4 hours' // Force the engine to see this as "It's been open for 4 hours"
-        }
+        context: { isActive: true, dayOfWeek: 'Sunday', timeOfDay: '22:30' }
     },
 
     // --- FUTURE / OTHER ---
@@ -437,22 +431,6 @@ const TEMPLATES: RoutineTemplate[] = [
     category: 'utilities',
     description: 'Alert if Dishwasher/Washer not used in 7 days.',
     requiredCondition: (p) => p.household.hasSmartPlugs
-  },
-
-  // 🤖 Automation
-  {
-    id: 'rt_robo_vac_schedule',
-    name: 'Vacuum Schedule',
-    category: 'automation',
-    description: 'Robot vacuum should run every 3 days.',
-    requiredCondition: (p) => p.household.hasRobotVacuum
-  },
-  {
-    id: 'rt_robo_vac_stuck',
-    name: 'Vacuum Rescue',
-    category: 'automation',
-    description: 'Alert if vacuum is visible in one spot for > 60 mins.',
-    requiredCondition: (p) => p.household.hasRobotVacuum
   }
 ];
 
