@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { LayoutDashboard, Terminal, Webcam, Power, Cpu, Film, Shield, Zap } from 'lucide-react';
+import { LayoutDashboard, Terminal, Webcam, Power, Cpu, Film, Shield, Zap, Lock } from 'lucide-react';
 import CameraCard from './CameraCard';
 import SensorCard from './SensorCard';
 import LiveCameraFeed from './LiveCameraFeed';
@@ -17,6 +17,7 @@ interface LiveMonitorProps {
   onFrameCaptured: (base64: string) => void;
   logsEndRef: React.RefObject<HTMLDivElement>;
   videoSrc?: string | null;
+  isPrivacyMode?: boolean;
 }
 
 const LiveMonitor: React.FC<LiveMonitorProps> = ({
@@ -28,7 +29,8 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
   onToggleMonitoring,
   onFrameCaptured,
   logsEndRef,
-  videoSrc
+  videoSrc,
+  isPrivacyMode
 }) => {
   return (
     <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full overflow-hidden">
@@ -42,10 +44,13 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                     {isWebcamMode && (
                         <button
                             onClick={onToggleMonitoring}
+                            disabled={isPrivacyMode}
                             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                                isMonitoring 
-                                    ? 'bg-red-900/30 border-red-500/50 text-red-300 hover:bg-red-900/50' 
-                                    : 'bg-green-900/30 border-green-500/50 text-green-300 hover:bg-green-900/50'
+                                isPrivacyMode
+                                    ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed opacity-50'
+                                    : isMonitoring 
+                                        ? 'bg-red-900/30 border-red-500/50 text-red-300 hover:bg-red-900/50' 
+                                        : 'bg-green-900/30 border-green-500/50 text-green-300 hover:bg-green-900/50'
                             }`}
                         >
                             <Power size={14} />
@@ -54,23 +59,32 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                     )}
                     <button 
                         onClick={onToggleWebcam}
+                        disabled={isPrivacyMode}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                            isWebcamMode 
-                                ? 'bg-blue-600 border-blue-500 text-white' 
-                                : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
+                            isPrivacyMode
+                                ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                                : isWebcamMode 
+                                    ? 'bg-blue-600 border-blue-500 text-white' 
+                                    : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
                         }`}
                     >
-                        {videoSrc ? <Film size={14} /> : <Webcam size={14} />}
-                        {isWebcamMode ? (videoSrc ? 'Disable Video' : 'Disable Webcam') : 'Connect Source'}
+                        {isPrivacyMode ? <Lock size={14} /> : (videoSrc ? <Film size={14} /> : <Webcam size={14} />)}
+                        {isPrivacyMode ? 'Source Locked' : (isWebcamMode ? (videoSrc ? 'Disable Video' : 'Disable Webcam') : 'Connect Source')}
                     </button>
                 </div>
             </div>
 
             <div className="grid grid-cols-2 gap-4">
-                <div className="aspect-video">
+                <div className="aspect-video relative">
+                    {isPrivacyMode && (
+                        <div className="absolute inset-0 z-20 bg-slate-950/80 backdrop-blur-[1px] flex flex-col items-center justify-center border border-slate-800 rounded-xl">
+                            <Lock size={32} className="text-slate-600 mb-2" />
+                            <span className="text-xs text-slate-400 font-mono">CAMERA DISABLED (PRIVACY)</span>
+                        </div>
+                    )}
                     {isWebcamMode ? (
                         <LiveCameraFeed 
-                            isMonitoring={isMonitoring}
+                            isMonitoring={isMonitoring && !isPrivacyMode}
                             captureIntervalMs={IS_DEMO_MODE ? DEMO_INTERVAL_MS : PROD_INTERVAL_MS} 
                             onFrameCaptured={onFrameCaptured}
                             videoSrc={videoSrc}

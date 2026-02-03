@@ -7,12 +7,12 @@ import {
   List, 
   Radio,
   BrainCircuit,
-  Settings,
   Zap,
-  Lock,
-  Unlock
+  Cloud,
+  Cpu,
+  Info
 } from 'lucide-react';
-import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE, DEMO_INTERVAL_MS, PROD_INTERVAL_MS } from '../constants';
+import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE } from '../constants';
 import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext, AgentMemory, ExecutionState } from '../types';
 import { runVisionAgent, runSensorAgent, runMissedItEngine, hasSignificantVisualChange } from '../services/missedItEngine';
 import SimulationPanel from './SimulationPanel';
@@ -32,7 +32,7 @@ const Dashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('routines');
   const [cameras] = useState(INITIAL_CAMERAS);
-  const [isPrivacyMode, setIsPrivacyMode] = useState(false); // NEW
+  const [isPrivacyMode, setIsPrivacyMode] = useState(false); 
   
   const [routines, setRoutines] = useState<Routine[]>(() => {
     const saved = localStorage.getItem('skipAlert_routines');
@@ -298,10 +298,47 @@ const Dashboard: React.FC = () => {
     </button>
   );
 
+  const toggleMode = (mode: 'cloud' | 'edge') => {
+      if (mode === 'edge') {
+          setIsPrivacyMode(true);
+          setIsMonitoring(false);
+          setIsWebcamMode(false);
+      } else {
+          setIsPrivacyMode(false);
+      }
+  };
+
   return (
-    <div className="flex h-screen w-full bg-slate-950 text-slate-200 overflow-hidden">
+    <div className="flex h-screen w-full bg-slate-950 text-slate-200 overflow-hidden relative">
       <NotificationToast notifications={simulatedNotifications} onDismiss={handleDismissNotification} />
-      <SimulationPanel onRunScenario={handleRunScenario} onCustomImage={() => {}} onInjectVideo={handleInjectVideo} isProcessing={isProcessing} processingStatus={processingStatus} />
+      
+      {/* Privacy Mode Overlay */}
+      {isPrivacyMode && (
+          <div className="absolute top-16 left-80 right-0 z-30 bg-emerald-950/95 border-b border-emerald-500/30 text-emerald-100 px-6 py-4 flex items-center justify-center shadow-2xl backdrop-blur-md">
+              <div className="max-w-4xl flex items-start gap-4 text-center md:text-left">
+                  <div className="p-2 bg-emerald-900 rounded-lg shrink-0 border border-emerald-700">
+                      <Cpu size={24} className="text-emerald-400" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-emerald-300 text-sm mb-1 uppercase tracking-wide">Edge Simulator Active</h3>
+                    <p className="text-sm leading-relaxed text-emerald-100/80">
+                        To save cost and ensure privacy, our 'Edge Simulator' only wakes up the Pro Reasoning Brain when the visual scene changes. 
+                        In a production Nest/IoT device, this 'Edge' layer would be Gemini Nano.
+                    </p>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      <SimulationPanel 
+        onRunScenario={handleRunScenario} 
+        onCustomImage={() => {}} 
+        onInjectVideo={handleInjectVideo} 
+        isProcessing={isProcessing} 
+        processingStatus={processingStatus}
+        isPrivacyMode={isPrivacyMode}
+        onSwitchToCloud={() => toggleMode('cloud')}
+      />
 
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         <header className="h-16 border-b border-slate-800 bg-slate-900/50 backdrop-blur flex items-center justify-between px-6 shrink-0 z-20">
@@ -323,21 +360,32 @@ const Dashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-4">
-             {/* Privacy Mode Toggle */}
-             <button 
-                onClick={() => setIsPrivacyMode(!isPrivacyMode)}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-lg transition-all border ${
-                    isPrivacyMode 
-                        ? 'bg-emerald-950/30 border-emerald-500 text-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.2)]' 
-                        : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
-                }`}
-             >
-                {isPrivacyMode ? <Lock size={14}/> : <Unlock size={14}/>}
-                {isPrivacyMode ? 'PRIVACY MODE ON' : 'PRIVACY MODE OFF'}
-             </button>
+             {/* Cloud vs Edge Toggle */}
+             <div className="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
+                <button 
+                    onClick={() => toggleMode('cloud')}
+                    className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${
+                        !isPrivacyMode 
+                            ? 'bg-blue-600 text-white shadow-sm' 
+                            : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                    <Cloud size={14} /> Cloud
+                </button>
+                <button 
+                    onClick={() => toggleMode('edge')}
+                    className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${
+                        isPrivacyMode 
+                            ? 'bg-emerald-600 text-white shadow-sm' 
+                            : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                    <Cpu size={14} /> Edge-Privacy (Roadmap)
+                </button>
+             </div>
 
-             <button onClick={handleReset} className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-red-400 transition-colors">
-                <Trash2 size={14} /> Reset
+             <button onClick={handleReset} className="text-slate-400 hover:text-red-400 transition-colors p-2 rounded-lg hover:bg-slate-800">
+                <Trash2 size={16} />
              </button>
           </div>
         </header>
@@ -345,7 +393,20 @@ const Dashboard: React.FC = () => {
         <div className="flex-1 overflow-y-auto bg-slate-950 relative">
             {activeTab === 'routines' && <RoutinesView routines={routines} onUpdateRoutine={() => {}} />}
             {activeTab === 'alerts' && <AlertsView alerts={alerts} onDismiss={handleDismissAlert} onAction={handleAlertAction} />}
-            {activeTab === 'live' && <LiveMonitor cameras={cameras} logs={logs} isWebcamMode={isWebcamMode} isMonitoring={isMonitoring} onToggleWebcam={() => setIsWebcamMode(!isWebcamMode)} onToggleMonitoring={() => setIsMonitoring(!isMonitoring)} onFrameCaptured={handleWebcamFrame} logsEndRef={logsEndRef} videoSrc={injectedVideoUrl} /> }
+            {activeTab === 'live' && (
+                <LiveMonitor 
+                    cameras={cameras} 
+                    logs={logs} 
+                    isWebcamMode={isWebcamMode} 
+                    isMonitoring={isMonitoring} 
+                    onToggleWebcam={() => setIsWebcamMode(!isWebcamMode)} 
+                    onToggleMonitoring={() => setIsMonitoring(!isMonitoring)} 
+                    onFrameCaptured={handleWebcamFrame} 
+                    logsEndRef={logsEndRef} 
+                    videoSrc={injectedVideoUrl} 
+                    isPrivacyMode={isPrivacyMode}
+                /> 
+            )}
         </div>
       </div>
       {/* Restored missing conditional rendering of OnboardingWizard */}
