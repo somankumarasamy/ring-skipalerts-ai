@@ -213,6 +213,17 @@ export const runMissedItEngine = async (
     4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
     6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
+    7. **Tool Usage**: If you use a tool, you MUST use the result to generate the final JSON. Do not stop.
+
+    COMPLIANCE (NO EXCEPTIONS):
+    - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
+    - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
+    - If garage/door open during quiet hours, urgency MUST be "high".
+    - These are hard constraints. Do not downgrade urgency below the required level.
+
+    SELF-CHECK (REQUIRED):
+    1) Does any hard constraint apply? If yes, set urgency accordingly.
+    2) If you violated a hard constraint, rewrite the JSON with the correct urgency.
 
     OUTPUT SCHEMA:
     You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
@@ -253,9 +264,11 @@ export const runMissedItEngine = async (
       if (cacheName) {
            // @ts-ignore
            config.cachedContent = cacheName;
+           config.responseMimeType = "application/json";
       } else {
            config.systemInstruction = reasoningSystemInstruction;
            config.tools = [{ functionDeclarations: AGENT_TOOLS }];
+           config.responseMimeType = "application/json";
       }
 
       console.log(`[Engine] Turn ${turnCount + 1}. Running ${GEMINI_MODEL_REASONING}...`);
@@ -306,6 +319,21 @@ export const runMissedItEngine = async (
       const text = response.text || "";
       console.log(`[Engine] Raw Output: ${text.substring(0, 100)}...`);
 
+       // HANDLE EMPTY RESPONSE (Edge Case Retry)
+      if (!text && !fc) {
+          console.warn("[Engine] Empty response received. Retrying without cache + JSON mime...");
+          cacheName = undefined;
+          config.cachedContent = undefined;
+          config.systemInstruction = reasoningSystemInstruction;
+          config.tools = [{ functionDeclarations: AGENT_TOOLS }];
+          config.responseMimeType = "application/json";
+          response = await ai.models.generateContent({
+              model: GEMINI_MODEL_REASONING,
+              contents: history,
+              config: config
+          });
+      }
+      
       try {
           const cleaned = cleanJson(text);
           const result = JSON.parse(cleaned) as OrchestratorOutput;

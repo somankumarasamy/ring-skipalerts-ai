@@ -79,7 +79,8 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
       accumulatedTime += delta;
 
       // Calculate progress percentage (0 to 100)
-      const newProgress = Math.min((accumulatedTime / captureIntervalMs) * 100, 100);
+      // Use an integer percent to avoid excessive re-renders from high-frequency RAF updates.
+      const newProgress = Math.min(Math.floor((accumulatedTime / captureIntervalMs) * 100), 100);
       setProgress(newProgress);
 
       if (accumulatedTime >= captureIntervalMs) {
@@ -113,13 +114,16 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
         setIsScanning(true);
         setTimeout(() => setIsScanning(false), 800);
 
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        // Downscale to reduce payload size/cost while keeping enough detail for grounding.
+        const maxWidth = 1024;
+        const scale = Math.min(1, maxWidth / video.videoWidth);
+        canvas.width = Math.floor(video.videoWidth * scale);
+        canvas.height = Math.floor(video.videoHeight * scale);
         
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
           const base64 = dataUrl.split(',')[1];
           onFrameCaptured(base64);
         }

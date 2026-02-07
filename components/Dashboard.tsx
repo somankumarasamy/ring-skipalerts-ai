@@ -25,6 +25,7 @@ import NotificationToast, { SimulatedNotification } from './NotificationToast';
 type ActiveTab = 'routines' | 'alerts' | 'live';
 
 const Dashboard: React.FC = () => {
+  const LOG_STATIC_VISION_OUTPUTS = false;
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem('skipAlert_profile');
     return saved ? JSON.parse(saved) : null;
@@ -67,6 +68,7 @@ const Dashboard: React.FC = () => {
   
   const [injectedVideoUrl, setInjectedVideoUrl] = useState<string | null>(null);
   const [simulationContext, setSimulationContext] = useState<SimulationContext | null>(null);
+  const injectedVideoObjectUrlRef = useRef<string | null>(null);
 
   const lastVisionOutputRef = useRef<VisionAgentOutput | null>(null);
   const lastOrchestratorRunRef = useRef<number>(0);
@@ -95,6 +97,14 @@ const Dashboard: React.FC = () => {
   useEffect(() => { localStorage.setItem('skipAlert_routines', JSON.stringify(routines)); }, [routines]);
   useEffect(() => { if (userProfile) localStorage.setItem('skipAlert_profile', JSON.stringify(userProfile)); }, [userProfile]);
   useEffect(() => { if (activeTab === 'live') logsEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [logs, activeTab]);
+  useEffect(() => {
+    return () => {
+      if (injectedVideoObjectUrlRef.current) {
+        URL.revokeObjectURL(injectedVideoObjectUrlRef.current);
+        injectedVideoObjectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   const addLog = (type: SystemLog['type'], message: string, details?: any, isLocal?: boolean) => {
     setLogs(prev => [...prev, {
@@ -266,8 +276,20 @@ const Dashboard: React.FC = () => {
   };
 
   const handleInjectVideo = (fileOrUrl: File | string, context: SimulationContext) => {
-      const url = typeof fileOrUrl === 'string' ? fileOrUrl : URL.createObjectURL(fileOrUrl);
-      setInjectedVideoUrl(url);
+      if (typeof fileOrUrl === 'string') {
+          if (injectedVideoObjectUrlRef.current) {
+              URL.revokeObjectURL(injectedVideoObjectUrlRef.current);
+              injectedVideoObjectUrlRef.current = null;
+          }
+          setInjectedVideoUrl(fileOrUrl);
+      } else {
+          if (injectedVideoObjectUrlRef.current) {
+              URL.revokeObjectURL(injectedVideoObjectUrlRef.current);
+          }
+          const url = URL.createObjectURL(fileOrUrl);
+          injectedVideoObjectUrlRef.current = url;
+          setInjectedVideoUrl(url);
+      }
       setSimulationContext(context);
       setActiveTab('live'); setIsWebcamMode(true); setIsMonitoring(true);
   };
@@ -279,6 +301,10 @@ const Dashboard: React.FC = () => {
     setProcessingStatus('Simulating Agents...');
     try {
       const visionOutput = await runVisionAgent(undefined, scenario.mockData.vision?.description);
+      if (LOG_STATIC_VISION_OUTPUTS) {
+        console.log('[Static Scenario Vision Output]', scenario.id, visionOutput);
+        addLog('vision', `Scenario vision output captured: ${scenario.name}`, visionOutput, isPrivacyMode);
+      }
       const sensorOutput = scenario.mockData.sensor ? await runSensorAgent(scenario.mockData.sensor) : null;
       const decision = await runMissedItEngine(visionOutput, sensorOutput, routines, userProfile, { ...scenario.mockData.context, system_time: new Date().toISOString() }, agentMemory, executionState, isPrivacyMode);
       handleEngineDecision(decision);
@@ -324,7 +350,7 @@ const Dashboard: React.FC = () => {
                       <Cpu size={24} className="text-emerald-400" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-emerald-300 text-sm mb-1 uppercase tracking-wide">Edge Simulator Active</h3>
+                    <h3 className="font-bold text-emerald-300 text-sm mb-1 uppercase tracking-wide">Edge Simulator Active(Roadmap)</h3>
                     <p className="text-sm leading-relaxed text-emerald-100/80">
                         To save cost and ensure privacy, our 'Edge Simulator' only wakes up the Pro Reasoning Brain when the visual scene changes. 
                         In a production Nest/IoT device, this 'Edge' layer would be Gemini Nano.

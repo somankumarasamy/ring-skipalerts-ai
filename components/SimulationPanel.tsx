@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
 import { Play, Upload, Loader2, Calendar, Film, Clock, CheckCircle, Video, ChevronDown, ChevronRight, PlayCircle, MonitorPlay, Timer, Cloud, Lock } from 'lucide-react';
-import { MOCK_SCENARIOS, DEMO_CLIPS } from '../constants';
+import { DEMO_CLIPS } from '../simulation/demoClips';
+import { MOCK_SCENARIOS } from '../simulation/mockScenarios';
 import { Scenario, SimulationContext, DemoClip } from '../types';
 
 interface SimulationPanelProps {
@@ -182,6 +183,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                                                                 : 'bg-slate-900 text-slate-500 border-slate-800'
                                                             }`}>
                                                                 {clip.context.dayOfWeek} • {clip.context.timeOfDay}
+                                                                {clip.context.simulatedDuration ? ` • ${clip.context.simulatedDuration}` : ''}
                                                             </span>
                                                         </div>
                                                     </div>
@@ -283,6 +285,8 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                                     <option value="1 hour">1 Hour</option>
                                     <option value="4 hours">4 Hours</option>
                                     <option value="1 day">1 Day</option>
+                                    <option value="3 days">3 Days</option>
+                                    <option value="4 days">4 Days</option>
                                 </select>
                                 <p className="text-[9px] text-slate-500 italic">Simulate how long this state has been active.</p>
                             </div>

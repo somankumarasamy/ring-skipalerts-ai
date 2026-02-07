@@ -57,6 +57,16 @@ export const createOrGetCache = async (
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
     6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
 
+    COMPLIANCE (NO EXCEPTIONS):
+    - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
+    - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
+    - If garage/door open during quiet hours, urgency MUST be "high".
+    - These are hard constraints. Do not downgrade urgency below the required level.
+
+    SELF-CHECK (REQUIRED):
+    1) Does any hard constraint apply? If yes, set urgency accordingly.
+    2) If you violated a hard constraint, rewrite the JSON with the correct urgency.
+
     OUTPUT SCHEMA:
     You must ALWAYS return a JSON object. Do not return markdown text outside the JSON.
     {
