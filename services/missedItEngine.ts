@@ -30,6 +30,141 @@ const cleanJson = (text: string) => {
     return cleaned.trim();
 };
 
+const parseDurationToMinutes = (value?: string): number | null => {
+  if (!value) return null;
+  const normalized = String(value).toLowerCase().trim();
+  const match = normalized.match(/(\d+)\s*(minute|minutes|hour|hours|day|days)/);
+  if (!match) return null;
+  const amount = Number(match[1]);
+  const unit = match[2];
+  if (!Number.isFinite(amount)) return null;
+  if (unit.startsWith("minute")) return amount;
+  if (unit.startsWith("hour")) return amount * 60;
+  if (unit.startsWith("day")) return amount * 24 * 60;
+  return null;
+};
+
+const parseClockToMinutes = (value?: string): number | null => {
+  if (!value) return null;
+  const match = String(value).match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+  return (hours * 60) + minutes;
+};
+
+const arePeopleVisible = (visionOutput: VisionAgentOutput | null): boolean => {
+  if (!visionOutput?.observations?.length) return false;
+  const peopleObs = visionOutput.observations.find((observation) => /people/i.test(observation.object));
+  if (!peopleObs) return false;
+  if (!peopleObs.present) return false;
+  const details = String(peopleObs.details || "");
+  if (/count\s*:\s*0/i.test(details)) return false;
+  return true;
+};
+
+type KidsPolicySignals = {
+  has_kids_routine: boolean;
+  school_day: boolean;
+  kids_late_minutes: number | null;
+  people_visible: boolean;
+  should_alert_missing_arrival: boolean;
+  required_urgency: "high" | "critical" | null;
+};
+
+const buildKidsPolicySignals = (
+  context: any,
+  userProfile: UserProfile,
+  currentRoutines: Routine[],
+  visionOutput: VisionAgentOutput | null
+): KidsPolicySignals => {
+  const hasKidsRoutine = currentRoutines.some((routine) => routine.id === "rt_kids_school");
+  const day = String(context?.day_of_week || "").toLowerCase();
+  const schoolDay = day !== "saturday" && day !== "sunday";
+  const peopleVisible = arePeopleVisible(visionOutput);
+
+  let kidsLateMinutes = parseDurationToMinutes(context?.state_duration_hint);
+  if (kidsLateMinutes === null) {
+    const nowMinutes = parseClockToMinutes(context?.time_of_day);
+    const dismissalMinutes = parseClockToMinutes(userProfile?.schedules?.schoolEnd);
+    if (nowMinutes !== null && dismissalMinutes !== null) {
+      kidsLateMinutes = Math.max(0, nowMinutes - dismissalMinutes);
+    }
+  }
+
+  const shouldAlert = Boolean(
+    hasKidsRoutine &&
+    schoolDay &&
+    !peopleVisible &&
+    kidsLateMinutes !== null &&
+    kidsLateMinutes > 0
+  );
+
+  const requiredUrgency =
+    shouldAlert
+      ? (kidsLateMinutes! > 30 ? "critical" : "high")
+      : null;
+
+  return {
+    has_kids_routine: hasKidsRoutine,
+    school_day: schoolDay,
+    kids_late_minutes: kidsLateMinutes,
+    people_visible: peopleVisible,
+    should_alert_missing_arrival: shouldAlert,
+    required_urgency: requiredUrgency
+  };
+};
+
+const urgencyRank: Record<OrchestratorOutput["urgency"], number> = {
+  info: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4
+};
+
+const enforceKidsUrgencyPolicy = (
+  result: OrchestratorOutput,
+  kidsPolicySignals: KidsPolicySignals
+): OrchestratorOutput => {
+  if (!kidsPolicySignals.should_alert_missing_arrival || !kidsPolicySignals.required_urgency) {
+    return result;
+  }
+
+  const requiredUrgency = kidsPolicySignals.required_urgency;
+  const existingUrgencyRank = urgencyRank[result.urgency] ?? 0;
+  const requiredUrgencyRank = urgencyRank[requiredUrgency];
+  const finalUrgency = existingUrgencyRank >= requiredUrgencyRank ? result.urgency : requiredUrgency;
+
+  const enforcedTitle = finalUrgency === "critical" ? "Safety Warning" : "Routine Failure";
+  const lateBy = kidsPolicySignals.kids_late_minutes ?? 0;
+  const enforcedBody = `Children arrival routine is delayed by ${lateBy} minutes. Please verify safety.`;
+  const policyReason = `Policy enforcement applied: kids_late_minutes=${lateBy}, required_urgency=${requiredUrgency}.`;
+  const routineUpdates = result.routine_updates ? [...result.routine_updates] : [];
+  if (!routineUpdates.some((update) => update.routine_id === "rt_kids_school")) {
+    routineUpdates.push({
+      routine_id: "rt_kids_school",
+      new_status: "at-risk",
+      reason: `Children not detected after expected arrival. Delay=${lateBy} minutes.`
+    });
+  }
+
+  return {
+    ...result,
+    decision: "ALERT",
+    category: "kids",
+    urgency: finalUrgency,
+    message: {
+      title: result.message?.title || enforcedTitle,
+      body: result.message?.body || enforcedBody
+    },
+    reasoning: result.reasoning ? `${result.reasoning} ${policyReason}` : policyReason,
+    routine_updates: routineUpdates
+  };
+};
+
 /**
  * SPATIAL-TEMPORAL GATEKEEPER
  */
@@ -63,7 +198,7 @@ export const runVisionAgent = async (
     3. **Trash/Recycling**: Bins (PRESENT/ABSENT/OVERFLOWING). Are they at the CURB or the HOUSE?
     4. **Mail/Packages**: Mailbox (OPEN/CLOSED/OVERFLOWING). Packages (PRESENT/ABSENT on porch).
     5. **Vehicles**: User's Car (IN DRIVEWAY/IN GARAGE/GONE). Is it stationary or moving?
-    6. **Safety**: People count. Identity (Kid/Elderly/Unknown). Posture (STANDING/LYING DOWN/FALLEN). Toys in driveway.
+    6. **Safety**: People count. Identity (Kid/Elderly). Posture (STANDING/LYING DOWN/FALLEN).
 
     Output valid JSON with keys: source, timestamp, observations (array of object, present, location, confidence, details), alerts.
   `;
@@ -175,9 +310,10 @@ export const runMissedItEngine = async (
   const routineList = JSON.stringify(currentRoutines.map(r => ({
       id: r.id, category: r.category, rule: r.description
   })));
+  const kidsPolicySignals = buildKidsPolicySignals(context, userProfile, currentRoutines, visionOutput);
   
   const reasoningSystemInstruction = `
-    You are the **MissedIt Engine**, an autonomous home agent.
+    You are the routine missing detector, an autonomous home agent, checking for any routine is failed out lined in URGENCY STANDARDS(STRICT).
     CAPABILITIES: Spatio-Temporal Reasoning, Cross-Device Correlation, Tool Use, Marathon Memory.
     CONTEXT: Routines: ${routineList}. Profile: ${JSON.stringify(userProfile)}. Memory: ${JSON.stringify(previousMemory || {})}
 
@@ -190,19 +326,15 @@ export const runMissedItEngine = async (
     - **HIGH**: Security breach or urgent attention needed.
         * Garage/Door open at night.
         * Kids missing/late < 30 mins.
-        * Stranger detection.
     - **MEDIUM**: Routine failure requiring action today.
         * Trash missed, Mail overflow, Muddy dog indoors.
-    - **LOW**: Gentle reminders / Minor routine deviations.
-        * Package left on porch < 4 hours.
-        * Mail check reminder.
-        * Appliance finished/unused.
+
     
     TITLES & TONE:
     1. **High/Critical Urgency**: Use STANDARD, CLEAR titles.
        - Examples: "Security Alert", "Safety Warning", "Routine Failure", "Environment Alert".
        - Body must be direct and factual. DO NOT use metaphors or jokes for High/Critical events.
-    2. **Medium/Low Urgency**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
+    2. **Medium**: You may be helpful and slightly witty (especially for pets/kids), but keep it professional.
        - "Muddy Paws Detected" is good. "Dirt Explosion Imminent" is too much.
        - "Trash Day Reminder" is good. "Garbage Day Apocalypse" is too much.
 
@@ -212,14 +344,20 @@ export const runMissedItEngine = async (
     3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
     4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
-    6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
+    6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders. 
     7. **Tool Usage**: If you use a tool, you MUST use the result to generate the final JSON. Do not stop.
+    8. **Policy Signals**: Use INPUT_DATA.policy_signals as authoritative structured policy context when present.
+    9. **Kids Delay Rule**: If INPUT_DATA.policy_signals.kids.should_alert_missing_arrival is true, decision MUST be "ALERT" with urgency = INPUT_DATA.policy_signals.kids.required_urgency.
 
     COMPLIANCE (NO EXCEPTIONS):
     - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
     - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
     - If garage/door open during quiet hours, urgency MUST be "high".
+    - Do NOT generate alerts if No urgency standards met.
+    - Do NOT generate alerts if any mowing hazards found. GOAL is to check routine failure in mowing. No need to check for objects in the Lawn.
     - These are hard constraints. Do not downgrade urgency below the required level.
+    - Ignore allowed 1-hour arrival window for Children and alert when routine is failed.
+    - If policy_signals.kids.required_urgency is provided, never downgrade below it.
 
     SELF-CHECK (REQUIRED):
     1) Does any hard constraint apply? If yes, set urgency accordingly.
@@ -248,7 +386,10 @@ export const runMissedItEngine = async (
     vision_analysis: visionOutput,
     sensor_analysis: sensorOutput,
     current_context: context,
-    active_categories: categoriesToCheck
+    active_categories: categoriesToCheck,
+    policy_signals: {
+      kids: kidsPolicySignals
+    }
   };
 
   const history: any[] = [
@@ -336,7 +477,8 @@ export const runMissedItEngine = async (
       
       try {
           const cleaned = cleanJson(text);
-          const result = JSON.parse(cleaned) as OrchestratorOutput;
+          const parsedResult = JSON.parse(cleaned) as OrchestratorOutput;
+          const result = enforceKidsUrgencyPolicy(parsedResult, kidsPolicySignals);
 
           // Add grounding
           const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;

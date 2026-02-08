@@ -13,6 +13,8 @@ interface LiveMonitorProps {
   isWebcamMode: boolean;
   isMonitoring: boolean;
   onToggleWebcam: () => void;
+  onClearVideo: () => void;
+  onSourceError?: (message: string) => void;
   onToggleMonitoring: () => void;
   onFrameCaptured: (base64: string) => void;
   logsEndRef: React.RefObject<HTMLDivElement>;
@@ -26,12 +28,17 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
   isWebcamMode,
   isMonitoring,
   onToggleWebcam,
+  onClearVideo,
+  onSourceError,
   onToggleMonitoring,
   onFrameCaptured,
   logsEndRef,
   videoSrc,
   isPrivacyMode
 }) => {
+  const hasInjectedVideo = Boolean(videoSrc);
+  const hasConnectedSource = isWebcamMode || hasInjectedVideo;
+
   return (
     <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6 h-full overflow-hidden">
         <div className="lg:col-span-2 space-y-4 flex flex-col h-full overflow-y-auto pr-2">
@@ -41,7 +48,7 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                 </h2>
                 
                 <div className="flex items-center gap-2">
-                    {isWebcamMode && (
+                    {hasConnectedSource && (
                         <button
                             onClick={onToggleMonitoring}
                             disabled={isPrivacyMode}
@@ -58,18 +65,18 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                         </button>
                     )}
                     <button 
-                        onClick={onToggleWebcam}
+                        onClick={hasInjectedVideo ? onClearVideo : onToggleWebcam}
                         disabled={isPrivacyMode}
                         className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                             isPrivacyMode
                                 ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
-                                : isWebcamMode 
+                                : hasConnectedSource
                                     ? 'bg-blue-600 border-blue-500 text-white' 
                                     : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-slate-500'
                         }`}
                     >
                         {isPrivacyMode ? <Lock size={14} /> : (videoSrc ? <Film size={14} /> : <Webcam size={14} />)}
-                        {isPrivacyMode ? 'Source Locked' : (isWebcamMode ? (videoSrc ? 'Disable Video' : 'Disable Webcam') : 'Connect Source')}
+                        {isPrivacyMode ? 'Source Locked' : (hasConnectedSource ? (videoSrc ? 'Disable Video' : 'Disable Webcam') : 'Connect Source')}
                     </button>
                 </div>
             </div>
@@ -82,12 +89,13 @@ const LiveMonitor: React.FC<LiveMonitorProps> = ({
                             <span className="text-xs text-slate-400 font-mono">CAMERA DISABLED (PRIVACY)</span>
                         </div>
                     )}
-                    {isWebcamMode ? (
+                    {hasConnectedSource ? (
                         <LiveCameraFeed 
                             isMonitoring={isMonitoring && !isPrivacyMode}
                             captureIntervalMs={IS_DEMO_MODE ? DEMO_INTERVAL_MS : PROD_INTERVAL_MS} 
                             onFrameCaptured={onFrameCaptured}
                             videoSrc={videoSrc}
+                            onSourceError={onSourceError}
                         />
                     ) : (
                         <CameraCard camera={cameras[0]} />

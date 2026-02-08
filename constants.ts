@@ -26,16 +26,16 @@ export const CATEGORY_INTERVALS: Record<RoutineCategory, number> = {
 };
 
 export const INITIAL_CAMERAS: CameraConfig[] = [
-  { id: 'CAM-01', name: 'Front Porch', location: 'front', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/porch/400/300' },
-  { id: 'CAM-02', name: 'Garage', location: 'garage', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/garage/400/300' },
-  { id: 'CAM-03', name: 'Backyard', location: 'backyard', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/yard/400/300' },
-  { id: 'CAM-04', name: 'Kitchen', location: 'kitchen', status: 'online', thumbnailUrl: 'https://picsum.photos/seed/hall/400/300' },
+  { id: 'CAM-01', name: 'Live / Test Feed', location: 'front', status: 'online', thumbnailUrl: '/images/camera1.jpeg' },
+  { id: 'CAM-02', name: 'Camera 2', location: 'garage', status: 'online', thumbnailUrl: '/images/garage.png' },
+  { id: 'CAM-03', name: 'Backyard', location: 'backyard', status: 'online', thumbnailUrl: '/images/backyard.png' },
+  { id: 'CAM-04', name: 'Camera 4', location: 'kitchen', status: 'offline', thumbnailUrl: '/images/camera_no_feed.jpg' },
 ];
 
 export const DEFAULT_PROFILE: UserProfile = {
   location: {
-    city: "San Francisco",
-    state: "CA"
+    city: "Frisco",
+    state: "TX"
   },
   household: {
     hasKids: false,
@@ -90,14 +90,14 @@ const TEMPLATES: RoutineTemplate[] = [
     },
     requiredCondition: () => true 
   },
-  {
-    id: 'rt_trash_return',
-    name: 'Return Bins',
-    category: 'trash',
-    description: 'Bins returned after pickup.',
-    dynamicDescription: (p) => `Bins returned by 6 PM on ${p.schedules.trashDay}.`,
-    requiredCondition: () => true
-  },
+  // {
+  //   id: 'rt_trash_return',
+  //   name: 'Return Bins',
+  //   category: 'trash',
+  //   description: 'Bins returned after pickup.',
+  //   dynamicDescription: (p) => `Bins returned by 6 PM on ${p.schedules.trashDay}.`,
+  //   requiredCondition: () => true
+  // },
   {
     id: 'rt_recycling_overflow',
     name: 'Recycling Sort/Overflow',
@@ -145,7 +145,14 @@ const TEMPLATES: RoutineTemplate[] = [
     id: 'rt_lawn_mow',
     name: 'Lawn Maintenance',
     category: 'maintenance',
-    description: 'Lawn mowed every 14 days (unless Winter).',
+    description: 'Lawn mowed every 14 days.',
+    requiredCondition: (p) => p.household.hasLawn
+  },
+    {
+    id: 'rt_lawn_overgrown',
+    name: 'Lawn Overgrown',
+    category: 'maintenance',
+    description: 'Lawn overgrown, weeds.',
     requiredCondition: (p) => p.household.hasLawn
   },
   {
@@ -255,36 +262,36 @@ const TEMPLATES: RoutineTemplate[] = [
   },
 
   // 🤖 Automation
-  {
-    id: 'rt_robo_vac_stuck',
-    name: 'Robot Vacuum Health',
-    category: 'automation',
-    description: 'Alert if robot vacuum reports errors or remains stuck away from its dock.',
-    requiredCondition: (p) => p.household.hasRobotVacuum
-  },
+  // {
+  //   id: 'rt_robo_vac_stuck',
+  //   name: 'Robot Vacuum Health',
+  //   category: 'automation',
+  //   description: 'Alert if robot vacuum reports errors or remains stuck away from its dock.',
+  //   requiredCondition: (p) => p.household.hasRobotVacuum
+  // },
 
   // 🔥 Utilities (Smart Home)
-  {
-    id: 'rt_hvac_temp',
-    name: 'HVAC Health',
-    category: 'utilities',
-    description: 'Indoor temperature should remain within safe limits.',
-    requiredCondition: (p) => p.household.hasSmartThermostat
-  },
-  {
-    id: 'rt_appliance_safety',
-    name: 'Hazard Appliance Safety',
-    category: 'utilities',
-    description: 'Heaters/Irons should not be left on > 4 hours.',
-    requiredCondition: (p) => p.household.hasSmartPlugs
-  },
-  {
-    id: 'rt_appliance_inactivity',
-    name: 'Appliance Usage',
-    category: 'utilities',
-    description: 'Alert if Dishwasher/Washer not used in 7 days.',
-    requiredCondition: (p) => p.household.hasSmartPlugs
-  }
+  // {
+  //   id: 'rt_hvac_temp',
+  //   name: 'HVAC Health',
+  //   category: 'utilities',
+  //   description: 'Indoor temperature should remain within safe limits.',
+  //   requiredCondition: (p) => p.household.hasSmartThermostat
+  // },
+  // {
+  //   id: 'rt_appliance_safety',
+  //   name: 'Hazard Appliance Safety',
+  //   category: 'utilities',
+  //   description: 'Heaters/Irons should not be left on > 4 hours.',
+  //   requiredCondition: (p) => p.household.hasSmartPlugs
+  // },
+  // {
+  //   id: 'rt_appliance_inactivity',
+  //   name: 'Appliance Usage',
+  //   category: 'utilities',
+  //   description: 'Alert if Dishwasher/Washer not used in 7 days.',
+  //   requiredCondition: (p) => p.household.hasSmartPlugs
+  // }
 ];
 
 export const generateRoutines = (profile: UserProfile): Routine[] => {

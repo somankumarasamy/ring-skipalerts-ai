@@ -15,6 +15,12 @@ View your app in AI Studio: https://ai.studio/apps/drive/1ktSgr7LqdqHPdw8_wnC_td
 
 1. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
+2. Create a root `.env` file with:
+   - `GEMINI_API_KEY=...`
+   - `JUDGE_USERNAME=judge`
+   - `JUDGE_PASSWORD=your_secure_password`
+   - `SESSION_SECRET=your_random_secret`
+3. Run the app (includes auth API + Vite dev middleware):
    `npm run dev`
+4. Open:
+   `http://localhost:3000`

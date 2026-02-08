@@ -95,33 +95,33 @@ export const MOCK_SCENARIOS: Scenario[] = [
       }
     }
   },
-  {
-    id: 'vacuum_stuck',
-    name: 'Vacuum Stuck',
-    description: 'Vision sees vacuum in hallway. Log shows error.',
-    icon: 'Bot',
-    affected_routines: ['rt_robo_vac_stuck'],
-    mockData: {
-      vision: {
-        description:
-          'Camera view of hallway. The robot vacuum is stopped near a rug corner. It is not on its dock. There are no people around.'
-      },
-      sensor: {
-        device_id: 'VAC-01',
-        sensor_type: 'robot_vacuum',
-        timestamp: '11:00',
-        event_type: 'status_update',
-        data: {
-          status: 'error',
-          battery_level: 15,
-          zone: 'hallway'
-        }
-      },
-      context: {
-        time_of_day: '11:00'
-      }
-    }
-  },
+  // {
+  //   id: 'vacuum_stuck',
+  //   name: 'Vacuum Stuck',
+  //   description: 'Vision sees vacuum in hallway. Log shows error.',
+  //   icon: 'Bot',
+  //   affected_routines: ['rt_robo_vac_stuck'],
+  //   mockData: {
+  //     vision: {
+  //       description:
+  //         'Camera view of hallway. The robot vacuum is stopped near a rug corner. It is not on its dock. There are no people around.'
+  //     },
+  //     sensor: {
+  //       device_id: 'VAC-01',
+  //       sensor_type: 'robot_vacuum',
+  //       timestamp: '11:00',
+  //       event_type: 'status_update',
+  //       data: {
+  //         status: 'error',
+  //         battery_level: 15,
+  //         zone: 'hallway'
+  //       }
+  //     },
+  //     context: {
+  //       time_of_day: '11:00'
+  //     }
+  //   }
+  // },
   {
     id: 'package_theft_risk',
     name: 'Package Left Too Long',
@@ -192,22 +192,23 @@ export const MOCK_SCENARIOS: Scenario[] = [
         day_of_week: 'Thursday' // Assuming trash day is Friday
       }
     }
-  },
-  {
-    id: 'lights_off_dusk',
-    name: 'Lights Off at Dusk',
-    description: 'It is dark out but porch lights are off.',
-    icon: 'LightbulbOff',
-    affected_routines: ['rt_outdoor_lights'],
-    mockData: {
-      vision: {
-        description:
-          'Front of house. It is night time. The image is very dark. The porch lights are OFF. The path is not illuminated.'
-      },
-      context: {
-        time_of_day: '20:30',
-        sunset_time: '19:45'
-      }
-    }
   }
+  // ,
+  // {
+  //   id: 'lights_off_dusk',
+  //   name: 'Lights Off at Dusk',
+  //   description: 'It is dark out but porch lights are off.',
+  //   icon: 'LightbulbOff',
+  //   affected_routines: ['rt_outdoor_lights'],
+  //   mockData: {
+  //     vision: {
+  //       description:
+  //         'Front of house. It is night time. The image is very dark. The porch lights are OFF. The path is not illuminated.'
+  //     },
+  //     context: {
+  //       time_of_day: '20:30',
+  //       sunset_time: '19:45'
+  //     }
+  //   }
+  // }
 ];

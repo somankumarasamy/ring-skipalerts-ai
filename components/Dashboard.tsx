@@ -10,7 +10,8 @@ import {
   Zap,
   Cloud,
   Cpu,
-  Info
+  Info,
+  LogOut
 } from 'lucide-react';
 import { INITIAL_CAMERAS, generateRoutines, IS_DEMO_MODE } from '../constants';
 import { OrchestratorOutput, SystemLog, Scenario, Routine, UserProfile, VisionAgentOutput, SimulationContext, AgentMemory, ExecutionState } from '../types';
@@ -24,7 +25,11 @@ import NotificationToast, { SimulatedNotification } from './NotificationToast';
 
 type ActiveTab = 'routines' | 'alerts' | 'live';
 
-const Dashboard: React.FC = () => {
+interface DashboardProps {
+  onLogout?: () => void | Promise<void>;
+}
+
+const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
   const LOG_STATIC_VISION_OUTPUTS = false;
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem('skipAlert_profile');
@@ -291,7 +296,38 @@ const Dashboard: React.FC = () => {
           setInjectedVideoUrl(url);
       }
       setSimulationContext(context);
-      setActiveTab('live'); setIsWebcamMode(true); setIsMonitoring(true);
+      setActiveTab('live');
+      setIsWebcamMode(false);
+      setIsMonitoring(true);
+  };
+
+  const handleToggleWebcamSource = () => {
+      setIsWebcamMode((previous) => {
+          const next = !previous;
+          if (next) {
+              setSimulationContext(null);
+              setIsMonitoring(true);
+          } else {
+              setIsMonitoring(false);
+          }
+          return next;
+      });
+  };
+
+  const handleClearInjectedVideo = () => {
+      if (injectedVideoObjectUrlRef.current) {
+          URL.revokeObjectURL(injectedVideoObjectUrlRef.current);
+          injectedVideoObjectUrlRef.current = null;
+      }
+      setInjectedVideoUrl(null);
+      setSimulationContext(null);
+      setIsMonitoring(false);
+  };
+
+  const handleLiveSourceError = (message: string) => {
+      addLog('system', `Source Error: ${message}`);
+      setIsMonitoring(false);
+      setIsWebcamMode(false);
   };
 
   const handleRunScenario = async (scenario: Scenario) => {
@@ -315,12 +351,12 @@ const Dashboard: React.FC = () => {
   const TabButton: React.FC<{ id: ActiveTab; icon: React.ReactNode; label: string; count?: number }> = ({ id, icon, label, count }) => (
     <button
         onClick={() => setActiveTab(id)}
-        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${
+        className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors relative ${count !== undefined && count > 0 ? 'pr-8' : ''} ${
             activeTab === id ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
         }`}
     >
         {icon} {label}
-        {count !== undefined && count > 0 && <span className="bg-red-500 text-white text-[10px] px-1.5 rounded-full absolute -top-1 -right-1 animate-pulse border border-slate-900">{count}</span>}
+        {count !== undefined && count > 0 && <span className="bg-red-500 text-white text-[10px] px-1.5 rounded-full absolute top-1 right-1 animate-pulse border border-slate-900">{count}</span>}
     </button>
   );
 
@@ -417,6 +453,12 @@ const Dashboard: React.FC = () => {
              <button onClick={handleReset} className="text-slate-400 hover:text-red-400 transition-colors p-2 rounded-lg hover:bg-slate-800">
                 <Trash2 size={16} />
              </button>
+             {onLogout && (
+                <button onClick={onLogout} className="flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-800 border border-slate-700 text-xs font-semibold">
+                    <LogOut size={13} />
+                    Logout
+                </button>
+             )}
           </div>
         </header>
 
@@ -429,7 +471,9 @@ const Dashboard: React.FC = () => {
                     logs={logs} 
                     isWebcamMode={isWebcamMode} 
                     isMonitoring={isMonitoring} 
-                    onToggleWebcam={() => setIsWebcamMode(!isWebcamMode)} 
+                    onToggleWebcam={handleToggleWebcamSource}
+                    onClearVideo={handleClearInjectedVideo}
+                    onSourceError={handleLiveSourceError}
                     onToggleMonitoring={() => setIsMonitoring(!isMonitoring)} 
                     onFrameCaptured={handleWebcamFrame} 
                     logsEndRef={logsEndRef} 

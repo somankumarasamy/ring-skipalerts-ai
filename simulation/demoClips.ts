@@ -1,6 +1,6 @@
-import { DemoClip } from '../types';
+﻿import { DemoClip } from '../types';
 
-// Hackathon demo clips (30–60s videos) used by the Simulator panel.
+// Hackathon demo clips (30-60s videos) used by the Simulator panel.
 export const DEMO_CLIPS: DemoClip[] = [
   // --- TRASH USE CASE (5 Videos) ---
   {
@@ -133,25 +133,67 @@ export const DEMO_CLIPS: DemoClip[] = [
     category: 'Garage',
     title: 'User: Door Not Closed',
     description: 'Custom test: Garage door left open at night.',
-    filename: 'garage_door_not_closed.mp4',
+    filename: 'garage_door_not_closed.MP4',
     context: { isActive: true, dayOfWeek: 'Sunday', timeOfDay: '22:30' }
   },
 
-  // --- FUTURE / OTHER ---
+  // --- KIDS USE CASE ---
   {
-    id: 'kids_arrival',
+    id: 'kids_late_15',
     category: 'Kids',
-    title: 'Kids Arrival (Future)',
-    description: 'Kids getting off school bus.',
-    filename: 'kids_arrival.mp4',
-    context: { isActive: true, dayOfWeek: 'Monday', timeOfDay: '15:30' }
+    title: 'Kids Late (15m -> 30s)',
+    description: '30-second demo clip simulating a 15-minute late arrival.',
+    filename: 'kids_arrival.mov',
+    context: { isActive: true, dayOfWeek: 'Monday', timeOfDay: '16:15', simulatedDuration: '15 minutes' }
   },
   {
-    id: 'lawn_mow',
+    id: 'kids_late_45',
+    category: 'Kids',
+    title: 'Kids Late (45m -> 30s)',
+    description: '30-second demo clip simulating a 45-minute late arrival.',
+    filename: 'kids_arrival.mov',
+    context: { isActive: true, dayOfWeek: 'Monday', timeOfDay: '16:45', simulatedDuration: '45 minutes' }
+  },
+  {
+    id: 'kids_on_time_no_action',
+    category: 'Kids',
+    title: 'Kids On Time (No Action)',
+    description: '30-second demo clip showing kids arriving within expected time; no action expected.',
+    filename: 'Kids Arrival.mov',
+    context: { isActive: true, dayOfWeek: 'Monday', timeOfDay: '15:35', simulatedDuration: '5 minutes' }
+  },
+
+  // --- OTHER ---
+  {
+    id: 'lawn_success_weekly',
     category: 'Other',
-    title: 'Lawn Mowing',
-    description: 'Lawn maintenance detection.',
-    filename: 'lawn_mow.mp4',
-    context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00' }
+    title: 'Lawn Maintenance: Success',
+    description: '30-second demo clip showing successful weekly lawn mowing.',
+    filename: 'lawn_success_weekly.MP4',
+    context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00', simulatedDuration: '7 days' }
+  },
+  {
+    id: 'lawn_missed_week',
+    category: 'Other',
+    title: 'Lawn Maintenance: Missed Week',
+    description: '30-second demo clip simulating no mowing for this week.',
+    filename: 'lawn_missed_week.MP4',
+    context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00', simulatedDuration: '7 days' }
+  },
+  {
+    id: 'lawn_overgrown_weeds',
+    category: 'Other',
+    title: 'Lawn Maintenance: Overgrown',
+    description: '30-second demo clip with long grass and visible weeds.',
+    filename: 'lawn_overgrown_weeds.mp4',
+    context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00', simulatedDuration: '14 days' }
+  },
+  {
+    id: 'lawn_perfect_no_action',
+    category: 'Other',
+    title: 'Lawn Maintenance: Perfect',
+    description: '30-second demo clip showing healthy lawn; no action expected.',
+    filename: 'lawn_perfect_no_action.mp4',
+    context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00', simulatedDuration: '7 days' }
   }
 ];

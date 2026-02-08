@@ -23,3 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Large demo media files
+*.mp4
+*.MP4
+*.mpv
+*.MPV
+*.mov
+*.MOV

@@ -6,13 +6,15 @@ interface LiveCameraFeedProps {
   captureIntervalMs: number;
   onFrameCaptured: (base64: string) => void;
   videoSrc?: string | null;
+  onSourceError?: (message: string) => void;
 }
 
 const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({ 
   isMonitoring, 
   captureIntervalMs, 
   onFrameCaptured,
-  videoSrc
+  videoSrc,
+  onSourceError
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -23,30 +25,51 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
   // 1. Initialize Camera/Video Source
   useEffect(() => {
     let stream: MediaStream | null = null;
+    let isCancelled = false;
 
     const startCamera = async () => {
       try {
+        const videoElement = videoRef.current;
+        if (!videoElement) return;
+
+        setError('');
+
         if (videoSrc) {
-            // Case 1: Video File Injection
-            if (videoRef.current) {
-                videoRef.current.srcObject = null; // Clear any webcam stream
-                videoRef.current.src = videoSrc;
-                videoRef.current.loop = true;
-                videoRef.current.muted = true;
-                await videoRef.current.play();
-                setError('');
-            }
-        } else {
-            // Case 2: Webcam
-            stream = await navigator.mediaDevices.getUserMedia({ video: true });
-            if (videoRef.current) {
-                videoRef.current.src = ''; // Clear src
-                videoRef.current.srcObject = stream;
-                setError('');
-            }
+          videoElement.pause();
+          videoElement.srcObject = null;
+          videoElement.src = videoSrc;
+          videoElement.loop = true;
+          videoElement.muted = true;
+
+          await new Promise<void>((resolve, reject) => {
+            const handleLoaded = () => resolve();
+            const handleError = () => reject(new Error('demo_clip_load_failed'));
+            videoElement.addEventListener('loadeddata', handleLoaded, { once: true });
+            videoElement.addEventListener('error', handleError, { once: true });
+            videoElement.load();
+          });
+
+          await videoElement.play();
+          return;
         }
+
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('webcam_not_supported');
+        }
+
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        videoElement.pause();
+        videoElement.src = '';
+        videoElement.srcObject = stream;
+        await videoElement.play();
       } catch (err) {
-        setError('Camera/Video access error. Please check permissions.');
+        if (isCancelled) return;
+        const clipName = videoSrc ? videoSrc.split('/').pop() || 'unknown_clip' : '';
+        const message = videoSrc
+          ? `Demo clip failed to load: ${clipName}. Check public/videos filename and extension.`
+          : 'Webcam access failed. Check browser camera permissions.';
+        setError(message);
+        onSourceError?.(message);
         console.error(err);
       }
     };
@@ -54,6 +77,7 @@ const LiveCameraFeed: React.FC<LiveCameraFeedProps> = ({
     startCamera();
 
     return () => {
+      isCancelled = true;
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
       }

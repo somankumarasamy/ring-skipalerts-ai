@@ -56,11 +56,14 @@ export const createOrGetCache = async (
     4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
     6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
+    7. **Policy Signals**: Use INPUT_DATA.policy_signals as authoritative structured policy context when present.
+    8. **Kids Delay Rule**: If INPUT_DATA.policy_signals.kids.should_alert_missing_arrival is true, decision MUST be "ALERT" with urgency = INPUT_DATA.policy_signals.kids.required_urgency.
 
     COMPLIANCE (NO EXCEPTIONS):
     - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
     - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
     - If garage/door open during quiet hours, urgency MUST be "high".
+    - If policy_signals.kids.required_urgency is provided, never downgrade below it.
     - These are hard constraints. Do not downgrade urgency below the required level.
 
     SELF-CHECK (REQUIRED):

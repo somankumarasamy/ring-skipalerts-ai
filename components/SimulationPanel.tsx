@@ -90,6 +90,13 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
       return acc;
   }, {} as Record<string, DemoClip[]>);
 
+  const getClipRuntimeLabel = (clip: DemoClip): string | null => {
+      if (clip.category === 'Garage') return '40 seconds simulation';
+      if (clip.category === 'Trash' || clip.category === 'Mail' || clip.category === 'Kids') return '30 seconds simulation';
+      if (clip.id.startsWith('lawn_')) return '30 seconds simulation';
+      return null;
+  };
+
   return (
     <div className="h-full flex flex-col bg-slate-900 border-r border-slate-800 w-80 shrink-0">
       <div className="p-4 border-b border-slate-800">
@@ -182,9 +189,14 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
                                                                 ? 'bg-emerald-950 text-emerald-400 border-emerald-900' 
                                                                 : 'bg-slate-900 text-slate-500 border-slate-800'
                                                             }`}>
-                                                                {clip.context.dayOfWeek} • {clip.context.timeOfDay}
-                                                                {clip.context.simulatedDuration ? ` • ${clip.context.simulatedDuration}` : ''}
+                                                                {clip.context.dayOfWeek} | {clip.context.timeOfDay}
+                                                                {clip.context.simulatedDuration ? ` | ${clip.context.simulatedDuration}` : ''}
                                                             </span>
+                                                            {getClipRuntimeLabel(clip) && (
+                                                                <span className="text-[9px] px-1.5 py-0.5 rounded border bg-emerald-900/30 text-emerald-300 border-emerald-700/50">
+                                                                    {getClipRuntimeLabel(clip)}
+                                                                </span>
+                                                            )}
                                                         </div>
                                                     </div>
 
