@@ -169,9 +169,61 @@ const enforceKidsUrgencyPolicy = (
  * SPATIAL-TEMPORAL GATEKEEPER
  */
 export const getVisualHash = (curr: VisionAgentOutput): string => {
-    const obs = curr.observations || [];
-    const sorted = [...obs].sort((a, b) => a.object.localeCompare(b.object));
-    const parts = sorted.map(o => `${o.object}:${o.present}:${o.location}`);
+    const normalizeText = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    const normalizeObject = (value: string): string => {
+        const key = normalizeText(value);
+        if (key.includes('garage') && key.includes('door')) return 'garage_door';
+        if (key.includes('front') && key.includes('door')) return 'front_door';
+        if (key.includes('door')) return 'door';
+        if (key.includes('trash') || key.includes('bin') || key.includes('recycling')) return 'trash_bin';
+        if (key.includes('mail')) return 'mailbox';
+        if (key.includes('package')) return 'package';
+        if (key.includes('people') || key.includes('person') || key.includes('kid') || key.includes('child')) return 'people';
+        if (key.includes('pet') || key.includes('dog') || key.includes('cat')) return 'pet';
+        if (key.includes('car') || key.includes('vehicle')) return 'vehicle';
+        if (key.includes('toy') || key.includes('bike')) return 'toy';
+        return key || 'unknown';
+    };
+    const normalizeLocation = (value: string): string => {
+        const key = normalizeText(value);
+        if (!key) return 'unknown';
+        if (key.includes('curb')) return 'curb';
+        if (key.includes('porch')) return 'porch';
+        if (key.includes('driveway')) return 'driveway';
+        if (key.includes('garage')) return 'garage';
+        if (key.includes('yard')) return 'yard';
+        if (key.includes('door')) return 'door';
+        if (key.includes('inside') || key.includes('house')) return 'house';
+        return key;
+    };
+    const normalizeDetails = (value?: string): string => {
+        const key = normalizeText(value || '');
+        if (!key) return 'none';
+        if (key.includes('open')) return 'open';
+        if (key.includes('closed')) return 'closed';
+        if (key.includes('ajar')) return 'ajar';
+        if (key.includes('overflow')) return 'overflow';
+        if (key.includes('absent') || key.includes('none')) return 'absent';
+        if (key.includes('mud') || key.includes('dirty')) return 'muddy';
+        if (key.includes('wet')) return 'wet';
+        if (key.includes('count_0') || key.includes('count0')) return 'count_0';
+        if (key.includes('count_1') || key.includes('count1')) return 'count_1';
+        return key;
+    };
+
+    const observations = curr.observations || [];
+    const latestByObject = new Map<string, { present: boolean; location: string; details: string }>();
+    for (const observation of observations) {
+        const object = normalizeObject(observation.object || '');
+        latestByObject.set(object, {
+            present: Boolean(observation.present),
+            location: normalizeLocation(observation.location || ''),
+            details: normalizeDetails(observation.details)
+        });
+    }
+    const parts = Array.from(latestByObject.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([object, state]) => `${object}:${state.present ? '1' : '0'}:${state.location}:${state.details}`);
     return parts.join('|');
 };
 

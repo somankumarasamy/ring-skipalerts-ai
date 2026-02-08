@@ -218,7 +218,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
 
                 {/* SECTION 2: SCENARIOS */}
                 <div className="space-y-2">
-                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Static Scenarios</h3>
+                    <h3 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Static Scenarios(no Videos required)</h3>
                     {MOCK_SCENARIOS.map((scenario) => (
                         <button
                             key={scenario.id}

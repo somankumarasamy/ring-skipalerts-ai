@@ -31,6 +31,19 @@ interface DashboardProps {
 
 const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
   const LOG_STATIC_VISION_OUTPUTS = false;
+  const ALERT_COOLDOWN_MS_BY_CATEGORY: Record<string, number> = {
+    kids: 10 * 60 * 1000,
+    elderly: 10 * 60 * 1000,
+    security: 5 * 60 * 1000,
+    pets: 5 * 60 * 1000,
+    trash: 30 * 60 * 1000,
+    deliveries: 30 * 60 * 1000,
+    maintenance: 60 * 60 * 1000,
+    vehicles: 60 * 60 * 1000,
+    utilities: 60 * 60 * 1000,
+    automation: 60 * 60 * 1000
+  };
+  const DEFAULT_ALERT_COOLDOWN_MS = 10 * 60 * 1000;
   const [userProfile, setUserProfile] = useState<UserProfile | null>(() => {
     const saved = localStorage.getItem('skipAlert_profile');
     return saved ? JSON.parse(saved) : null;
@@ -74,10 +87,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
   const [injectedVideoUrl, setInjectedVideoUrl] = useState<string | null>(null);
   const [simulationContext, setSimulationContext] = useState<SimulationContext | null>(null);
   const injectedVideoObjectUrlRef = useRef<string | null>(null);
+  const recentAlertSignaturesRef = useRef<Record<string, number>>({});
 
   const lastVisionOutputRef = useRef<VisionAgentOutput | null>(null);
   const lastOrchestratorRunRef = useRef<number>(0);
-  const ORCHESTRATOR_FORCE_INTERVAL_MS = IS_DEMO_MODE ? (30 * 1000) : (15 * 60 * 1000);
+  const ORCHESTRATOR_FORCE_INTERVAL_MS = IS_DEMO_MODE ? (5 * 60 * 1000) : (15 * 60 * 1000);
   
   const logsEndRef = useRef<HTMLDivElement>(null);
 
@@ -128,6 +142,46 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
     addLog('system', 'System configured with new user profile.');
   };
 
+  const clearAlertSuppression = () => {
+    recentAlertSignaturesRef.current = {};
+  };
+
+  const buildAlertSignature = (decision: OrchestratorOutput): string => {
+    const category = String(decision.category || 'uncategorized').toLowerCase();
+    const urgency = String(decision.urgency || 'low').toLowerCase();
+    const routineIds = (decision.routine_updates || [])
+      .map((update) => update.routine_id)
+      .filter(Boolean)
+      .sort()
+      .join('|');
+    const title = String(decision.message?.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const body = String(decision.message?.body || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .slice(0, 80);
+
+    return `${category}::${urgency}::${routineIds || title || body || 'generic'}`;
+  };
+
+  const shouldSuppressAlert = (decision: OrchestratorOutput): { suppress: boolean; signature: string; ttlMs: number } => {
+    const now = Date.now();
+    const signature = buildAlertSignature(decision);
+    const category = String(decision.category || '').toLowerCase();
+    const ttlMs = ALERT_COOLDOWN_MS_BY_CATEGORY[category] || DEFAULT_ALERT_COOLDOWN_MS;
+    const previousTimestamp = recentAlertSignaturesRef.current[signature];
+
+    if (previousTimestamp && (now - previousTimestamp) < ttlMs) {
+      return { suppress: true, signature, ttlMs };
+    }
+
+    recentAlertSignaturesRef.current[signature] = now;
+    return { suppress: false, signature, ttlMs };
+  };
+
   const handleReset = () => {
     if (confirm('Clear all history, routines, and user profile? This will reload the application.')) {
       // Clear state immediately to prevent race conditions with useEffects
@@ -135,6 +189,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
       setRoutines([]);
       setAlerts([]);
       setLogs([]);
+      clearAlertSuppression();
       
       setTimeout(() => {
           localStorage.clear();
@@ -145,6 +200,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
 
   const handleDismissAlert = (index: number) => {
       setAlerts(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const handleClearAllAlerts = () => {
+      setAlerts([]);
+      addLog('system', 'All alerts cleared by user.');
   };
 
   const handleDismissNotification = (id: string) => {
@@ -222,6 +282,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
       const isAlert = decisionStr === 'ALERT' || decisionStr.includes('ALERT');
 
       if (isAlert) {
+          const suppression = shouldSuppressAlert(decision);
+          if (suppression.suppress) {
+              addLog(
+                  'system',
+                  `Duplicate alert suppressed (${Math.ceil(suppression.ttlMs / 60000)}m cooldown): ${decision.message?.title || decision.category || 'alert'}`
+              );
+              return;
+          }
+
           // Normalize for UI
           decision.decision = 'ALERT'; 
           
@@ -254,7 +323,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
         const visionOutput = await runVisionAgent(base64, undefined);
         addLog('vision', `Scanned: ${visionOutput.observations.length} objects found`, null, isPrivacyMode);
 
-        const shouldRunEngine = IS_DEMO_MODE || hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput) || (Date.now() - lastOrchestratorRunRef.current > ORCHESTRATOR_FORCE_INTERVAL_MS);
+        const shouldRunEngine = !lastVisionOutputRef.current || hasSignificantVisualChange(lastVisionOutputRef.current, visionOutput) || (Date.now() - lastOrchestratorRunRef.current > ORCHESTRATOR_FORCE_INTERVAL_MS);
         lastVisionOutputRef.current = visionOutput;
 
         if (shouldRunEngine) {
@@ -299,6 +368,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
       setActiveTab('live');
       setIsWebcamMode(false);
       setIsMonitoring(true);
+      lastVisionOutputRef.current = null;
+      lastOrchestratorRunRef.current = 0;
+      clearAlertSuppression();
   };
 
   const handleToggleWebcamSource = () => {
@@ -322,6 +394,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
       setInjectedVideoUrl(null);
       setSimulationContext(null);
       setIsMonitoring(false);
+      lastVisionOutputRef.current = null;
+      lastOrchestratorRunRef.current = 0;
   };
 
   const handleLiveSourceError = (message: string) => {
@@ -335,6 +409,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
     setIsProcessing(true);
     setProcessingStartTime(Date.now());
     setProcessingStatus('Simulating Agents...');
+    clearAlertSuppression();
     try {
       const visionOutput = await runVisionAgent(undefined, scenario.mockData.vision?.description);
       if (LOG_STATIC_VISION_OUTPUTS) {
@@ -464,7 +539,14 @@ const Dashboard: React.FC<DashboardProps> = ({ onLogout }) => {
 
         <div className="flex-1 overflow-y-auto bg-slate-950 relative">
             {activeTab === 'routines' && <RoutinesView routines={routines} onUpdateRoutine={() => {}} />}
-            {activeTab === 'alerts' && <AlertsView alerts={alerts} onDismiss={handleDismissAlert} onAction={handleAlertAction} />}
+            {activeTab === 'alerts' && (
+                <AlertsView
+                    alerts={alerts}
+                    onDismiss={handleDismissAlert}
+                    onAction={handleAlertAction}
+                    onClearAll={handleClearAllAlerts}
+                />
+            )}
             {activeTab === 'live' && (
                 <LiveMonitor 
                     cameras={cameras} 

@@ -8,9 +8,10 @@ interface AlertsViewProps {
   alerts: OrchestratorOutput[];
   onDismiss: (index: number) => void;
   onAction?: (index: number, action: string) => void;
+  onClearAll?: () => void;
 }
 
-const AlertsView: React.FC<AlertsViewProps> = ({ alerts, onDismiss, onAction }) => {
+const AlertsView: React.FC<AlertsViewProps> = ({ alerts, onDismiss, onAction, onClearAll }) => {
   if (alerts.length === 0) {
     return (
         <div className="flex flex-col items-center justify-center h-full text-slate-500">
@@ -30,8 +31,18 @@ const AlertsView: React.FC<AlertsViewProps> = ({ alerts, onDismiss, onAction }) 
             <h2 className="text-2xl font-bold text-white">Alert History</h2>
             <p className="text-slate-400">Timeline of routine deviations and system notifications</p>
         </div>
-        <div className="text-xs text-slate-500 flex items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
-            <Shield size={12} className="text-emerald-500" /> Privacy Protected
+        <div className="flex items-center gap-2">
+            {onClearAll && (
+                <button
+                    onClick={onClearAll}
+                    className="text-xs text-red-300 bg-red-900/20 hover:bg-red-900/40 px-3 py-1.5 rounded-lg border border-red-800/60 transition-colors"
+                >
+                    Clear Alerts
+                </button>
+            )}
+            <div className="text-xs text-slate-500 flex items-center gap-2 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800">
+                <Shield size={12} className="text-emerald-500" /> Privacy Protected
+            </div>
         </div>
       </div>
 
