@@ -48,6 +48,7 @@
 - Minor visual variation can still affect reasoning cadence.
 - Sensor behavior is simulated (no physical hardware in this demo).
 - Live tool checks (school schedule/weather) can add variability in controlled tests.
+- To reduce cross-routine/context interference, judges should click **Reset** before each suite and onboard with only the routines relevant to that specific test.
 
 ## Pass Criteria
 - Correct alert/no-alert outcome for selected suite.

@@ -4,6 +4,7 @@ import { Play, Upload, Loader2, Calendar, Film, Clock, CheckCircle, Video, Chevr
 import { DEMO_CLIPS } from '../simulation/demoClips';
 import { MOCK_SCENARIOS } from '../simulation/mockScenarios';
 import { Scenario, SimulationContext, DemoClip } from '../types';
+import { GCS_BASE_URL } from '../constants';
 
 interface SimulationPanelProps {
   onRunScenario: (scenario: Scenario) => void;
@@ -61,7 +62,7 @@ const SimulationPanel: React.FC<SimulationPanelProps> = ({
 
   const handleDemoClipClick = (clip: DemoClip) => {
       // Use the static path from public folder
-      const videoPath = `/videos/${clip.filename}`;
+      const videoPath = `${GCS_BASE_URL}/videos/${clip.filename}`;
       setActiveClipId(clip.id);
       setActiveScenarioId(null);
       onInjectVideo(videoPath, clip.context);

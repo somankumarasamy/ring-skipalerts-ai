@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gcloud secrets delete:*)",
+      "Bash(powershell -Command:*)"
+    ]
+  }
+}

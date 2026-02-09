@@ -1,0 +1,7 @@
+node_modules
+.env
+.git
+*.mp4
+*.MP4
+*.mov
+dist

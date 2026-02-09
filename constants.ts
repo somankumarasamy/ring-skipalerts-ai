@@ -1,6 +1,9 @@
 
 import { CameraConfig, Routine, UserProfile, RoutineCategory } from './types';
 
+// --- GCS MEDIA BASE URL ---
+export const GCS_BASE_URL = 'https://storage.googleapis.com/skipalerts-media';
+
 // --- HACKATHON SETTINGS ---
 export const IS_DEMO_MODE = true; // Set to TRUE for the Hackathon (Fast updates)
 export const DEMO_INTERVAL_MS = 60000; // 60 Seconds (Strict Limit for Pro Model)
@@ -26,10 +29,10 @@ export const CATEGORY_INTERVALS: Record<RoutineCategory, number> = {
 };
 
 export const INITIAL_CAMERAS: CameraConfig[] = [
-  { id: 'CAM-01', name: 'Live / Test Feed', location: 'front', status: 'online', thumbnailUrl: '/images/camera1.jpeg' },
-  { id: 'CAM-02', name: 'Camera 2', location: 'garage', status: 'online', thumbnailUrl: '/images/garage.png' },
-  { id: 'CAM-03', name: 'Backyard', location: 'backyard', status: 'online', thumbnailUrl: '/images/backyard.png' },
-  { id: 'CAM-04', name: 'Camera 4', location: 'kitchen', status: 'offline', thumbnailUrl: '/images/camera_no_feed.jpg' },
+  { id: 'CAM-01', name: 'Live / Test Feed', location: 'front', status: 'online', thumbnailUrl: `${GCS_BASE_URL}/images/camera1.jpeg` },
+  { id: 'CAM-02', name: 'Camera 2', location: 'garage', status: 'online', thumbnailUrl: `${GCS_BASE_URL}/images/garage.png` },
+  { id: 'CAM-03', name: 'Backyard', location: 'backyard', status: 'online', thumbnailUrl: `${GCS_BASE_URL}/images/backyard.png` },
+  { id: 'CAM-04', name: 'Camera 4', location: 'kitchen', status: 'offline', thumbnailUrl: `${GCS_BASE_URL}/images/camera_no_feed.jpg` },
 ];
 
 export const DEFAULT_PROFILE: UserProfile = {
