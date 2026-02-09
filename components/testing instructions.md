@@ -1,62 +1,56 @@
-# SkipAlerts AI - Judge Testing Instructions
+# SkipAlerts AI - Testing Instructions
 
-## Purpose
-- SkipAlerts AI is a **routine-failure detector**.
-- It is designed to alert when expected routines do **not** happen.
-- It is not a surveillance tracker and does not depend on identity tracking.
+## Objective
+- Validate routine-failure detection, not surveillance events.
+- Confirm the app stays calm when routines are healthy.
+- Confirm alerts are raised only when routine rules are violated.
 
-## What to Verify
-- System stays calm for normal routine state.
-- System alerts only for routine anomalies.
-- Alerts include urgency and reason.
+## Scope for Hackathon Testing
+- Package alerts are disabled for this hackathon scope.
+- Person-only unknown presence is suppressed unless there is perimeter breach evidence.
+- Kids late alerts are suppressed after 60 minutes (assumed previously escalated).
+- Mail routine is a weekly mailbox-check reminder, not package logic.
 
-## Before Testing
-- Use the app login provided for judges.
-- Ensure required environment variables are set on the deployment (`GEMINI_API_KEY`, auth/session vars).
-- Confirm video files used by test suites are present in `public/videos`.
-- Start with a clean state (reset profile/history) before full test pass.
+## Pre-Test Setup
+- Login with judge credentials.
+- Start from a clean state (Reset) before a full run.
+- Use one test suite at a time.
+- Ensure expected media files exist in `public/videos`.
 
-## Critical Rule for Correct Test Results
-- The reasoning engine evaluates **all active routines** in the profile each cycle.
-- If `hasKids=true`, weekday context, and time is after school end, kids-late logic can trigger even during non-kids tests.
-- To avoid cross-trigger confusion during Trash/Garage/Mail testing:
-- Use a profile with `hasKids=false`, or
-- Run those suites on weekend context, or
-- Set school end outside the test window.
+## Important Rule for Reliable Results
+- The engine evaluates all active routines in the profile.
+- To avoid cross-category interference, disable unrelated household modules before each suite.
+- If testing Trash or Mail, avoid active Kids/Security contexts that can trigger independent rules.
 
-## Recommended Judge Test Protocol
-1. Log in.
-2. Select one suite only (Trash, Garage, Kids, Pets, etc.).
-3. Set profile/conditions for that suite (disable unrelated household modules if needed).
-4. Run one test clip/scenario at a time.
-5. Wait for reasoning result and review Alerts + Logs.
-6. Clear alerts/history before moving to next suite.
-7. Repeat for next suite.
+## Test Protocol (Recommended)
+1. Select one suite (Trash, Mail, Garage, Kids, Pets, Lawn).
+2. Confirm profile and time context match that suite.
+3. Run one test at a time.
+4. Check result in Alerts + Logs.
+5. Clear alerts before next test.
+6. Repeat.
 
-## Expected Outcomes (Baseline)
-| Test | Required Conditions | Expected |
-|---|---|---|
-| Trash Success | Trash active, no conflicting kids-late context | No alert / routine normal |
-| Trash Missed | Trash day/time context + bins absent | Alert (routine failure) |
-| Garage Open at Night | Time after quiet hours | High urgency security alert |
-| Kids Late 15m | Kids active, weekday, no arrival, 15m delay | High urgency kids alert |
-| Kids Late 45m | Kids active, weekday, no arrival, 45m delay | Critical kids alert |
-| Muddy Paw | Pets active + muddy/wet pet evidence | Medium urgency pet alert |
+## Expected Baseline Outcomes
+| Test | Expected Result |
+|---|---|
+| Trash Success | No alert |
+| Trash Missed | Routine failure alert |
+| Mail Missed (7 days no check activity) | Low urgency gentle reminder |
+| Mail Success (recent check activity) | No alert |
+| Garage Open at Night | High urgency security alert |
+| Kids Late 15 min | High urgency kids alert |
+| Kids Late 45 min | Critical kids alert |
+| Kids Late > 60 min | No action (suppressed) |
+| Muddy Paw | Medium urgency pet alert |
 
-## Why Unexpected Alerts Can Happen
-- **Cross-routine evaluation:** another active routine can fire in same cycle.
-- **Time context mismatch:** test time/day can satisfy another routine’s threshold.
-- **Profile mismatch:** enabled household modules add extra active rules.
-- **Repeated evidence suppression:** duplicate alerts may be suppressed by cooldown windows.
-
-## Known Constraints (for transparent judging)
-- Physical sensors are not connected in this demo environment.
-- Sensor logic is validated through simulated events.
-- One primary visual feed is used for functional reasoning tests.
-- Duplicate-alert suppression is intentional to prevent alert fatigue.
+## Known Simulation Constraints
+- Real-world time is compressed into short runs.
+- Minor visual variation can still affect reasoning cadence.
+- Sensor behavior is simulated (no physical hardware in this demo).
+- Live tool checks (school schedule/weather) can add variability in controlled tests.
 
 ## Pass Criteria
-- Correct anomaly detection for the selected suite.
-- Correct urgency mapping for that suite.
-- No repeated alert spam for the same unresolved condition.
-- Calm/no-alert behavior when routine is healthy.
+- Correct alert/no-alert outcome for selected suite.
+- Correct urgency for triggered alerts.
+- No repeated alert spam for same unresolved condition.
+- Calm behavior when routine conditions are satisfied.
