@@ -72,6 +72,7 @@ type KidsPolicySignals = {
   people_visible: boolean;
   should_alert_missing_arrival: boolean;
   required_urgency: "high" | "critical" | null;
+  suppress_kids_after_one_hour: boolean;
 };
 
 const buildKidsPolicySignals = (
@@ -94,12 +95,21 @@ const buildKidsPolicySignals = (
     }
   }
 
+  const suppressKidsAfterOneHour = Boolean(
+    hasKidsRoutine &&
+    schoolDay &&
+    !peopleVisible &&
+    kidsLateMinutes !== null &&
+    kidsLateMinutes > 60
+  );
+
   const shouldAlert = Boolean(
     hasKidsRoutine &&
     schoolDay &&
     !peopleVisible &&
     kidsLateMinutes !== null &&
-    kidsLateMinutes > 0
+    kidsLateMinutes > 0 &&
+    kidsLateMinutes <= 60
   );
 
   const requiredUrgency =
@@ -113,7 +123,8 @@ const buildKidsPolicySignals = (
     kids_late_minutes: kidsLateMinutes,
     people_visible: peopleVisible,
     should_alert_missing_arrival: shouldAlert,
-    required_urgency: requiredUrgency
+    required_urgency: requiredUrgency,
+    suppress_kids_after_one_hour: suppressKidsAfterOneHour
   };
 };
 
@@ -165,6 +176,129 @@ const enforceKidsUrgencyPolicy = (
   };
 };
 
+const enforceKidsOverSixtyMinuteSuppression = (
+  result: OrchestratorOutput,
+  kidsPolicySignals: KidsPolicySignals
+): OrchestratorOutput => {
+  if (!kidsPolicySignals.suppress_kids_after_one_hour) {
+    return result;
+  }
+
+  const category = String(result.category || "").toLowerCase();
+  const hasKidsRoutineUpdate = Boolean(result.routine_updates?.some((update) => update.routine_id === "rt_kids_school"));
+  const text = `${result.message?.title || ""} ${result.message?.body || ""} ${result.reasoning || ""}`.toLowerCase();
+  const mentionsKids = /(kid|kids|child|children|school arrival)/.test(text);
+  const isKidsDecision = category === "kids" || hasKidsRoutineUpdate || mentionsKids;
+  if (!isKidsDecision) {
+    return result;
+  }
+
+  const lateBy = kidsPolicySignals.kids_late_minutes ?? 0;
+  const suppressionReason = `Kids policy suppression applied: late=${lateBy} minutes (>60), assumed already escalated.`;
+  return {
+    ...result,
+    decision: "NO_ACTION",
+    urgency: "info",
+    category: "kids",
+    message: {
+      title: "No Action",
+      body: "Kids arrival delay exceeds 60 minutes; additional repeated alert suppressed."
+    },
+    reasoning: result.reasoning ? `${result.reasoning} ${suppressionReason}` : suppressionReason,
+    routine_updates: []
+  };
+};
+
+const hasPeoplePresenceEvidence = (visionOutput: VisionAgentOutput | null): boolean => {
+  if (!visionOutput?.observations?.length) return false;
+  return visionOutput.observations.some((observation) => {
+    const object = String(observation.object || "").toLowerCase();
+    if (!/(people|person|human|adult|child|kid)/.test(object)) return false;
+    if (!observation.present) return false;
+    const details = String(observation.details || "").toLowerCase();
+    if (/count\s*:\s*0/.test(details)) return false;
+    return true;
+  });
+};
+
+const hasPerimeterBreachEvidence = (visionOutput: VisionAgentOutput | null): boolean => {
+  if (!visionOutput?.observations?.length) return false;
+
+  const fromObservations = visionOutput.observations.some((observation) => {
+    const object = String(observation.object || "").toLowerCase();
+    const details = String(observation.details || "").toLowerCase();
+    const isPerimeterObject = /(door|garage|window|gate)/.test(object);
+    const isBreachState = /(open|ajar|unlocked|forced|broken|breach)/.test(details);
+    return isPerimeterObject && isBreachState;
+  });
+
+  if (fromObservations) return true;
+
+  return Boolean(
+    visionOutput.alerts?.some((alert) => {
+      const text = `${alert.type || ""} ${alert.description || ""}`.toLowerCase();
+      return /(intrusion|forced|break|breach|door\s+open|garage\s+open|window\s+open)/.test(text);
+    })
+  );
+};
+
+const mentionsUnknownPerson = (result: OrchestratorOutput): boolean => {
+  const text = `${result.message?.title || ""} ${result.message?.body || ""} ${result.reasoning || ""}`.toLowerCase();
+  return /(unknown|unrecognized|stranger)/.test(text) || (/(person|people|adult|individual|human)/.test(text) && /security alert/.test(text));
+};
+
+const enforceNoPersonOnlySecurityAlerts = (
+  result: OrchestratorOutput,
+  visionOutput: VisionAgentOutput | null
+): OrchestratorOutput => {
+  const decision = String(result.decision || "").toUpperCase();
+  const category = String(result.category || "").toLowerCase();
+  if (decision !== "ALERT") return result;
+  if (category !== "security") return result;
+
+  const hasUnknownPersonSignal = mentionsUnknownPerson(result) || hasPeoplePresenceEvidence(visionOutput);
+  if (!hasUnknownPersonSignal) return result;
+  if (hasPerimeterBreachEvidence(visionOutput)) return result;
+
+  const suppressionReason = "Policy filter applied: person-only security detection ignored (no perimeter breach evidence).";
+  return {
+    ...result,
+    decision: "NO_ACTION",
+    urgency: "info",
+    message: {
+      title: "No Action",
+      body: "Person-only activity detected without a security breach; alert suppressed."
+    },
+    reasoning: result.reasoning ? `${result.reasoning} ${suppressionReason}` : suppressionReason,
+    routine_updates: []
+  };
+};
+
+const enforceNoPackageAlerts = (result: OrchestratorOutput): OrchestratorOutput => {
+  const decision = String(result.decision || "").toUpperCase();
+  if (decision !== "ALERT") return result;
+
+  const text = `${result.category || ""} ${result.message?.title || ""} ${result.message?.body || ""} ${result.reasoning || ""}`.toLowerCase();
+  const mentionsPackage = /(package|parcel|porch box|delivery box)/.test(text);
+  if (!mentionsPackage) return result;
+
+  const hasMailboxRoutineUpdate = Boolean(result.routine_updates?.some((update) => update.routine_id === "rt_mailbox"));
+  if (hasMailboxRoutineUpdate) return result;
+
+  const suppressionReason = "Package signal ignored for hackathon scope; package workflows are disabled.";
+  return {
+    ...result,
+    decision: "NO_ACTION",
+    urgency: "info",
+    message: {
+      title: "No Action",
+      body: "Package-related alert suppressed for current hackathon scope."
+    },
+    reasoning: result.reasoning ? `${result.reasoning} ${suppressionReason}` : suppressionReason,
+    routine_updates: []
+  };
+};
+
 /**
  * SPATIAL-TEMPORAL GATEKEEPER
  */
@@ -177,7 +311,7 @@ export const getVisualHash = (curr: VisionAgentOutput): string => {
         if (key.includes('door')) return 'door';
         if (key.includes('trash') || key.includes('bin') || key.includes('recycling')) return 'trash_bin';
         if (key.includes('mail')) return 'mailbox';
-        if (key.includes('package')) return 'package';
+        if (key.includes('package') || key.includes('parcel')) return 'ignored_package';
         if (key.includes('people') || key.includes('person') || key.includes('kid') || key.includes('child')) return 'people';
         if (key.includes('pet') || key.includes('dog') || key.includes('cat')) return 'pet';
         if (key.includes('car') || key.includes('vehicle')) return 'vehicle';
@@ -215,6 +349,7 @@ export const getVisualHash = (curr: VisionAgentOutput): string => {
     const latestByObject = new Map<string, { present: boolean; location: string; details: string }>();
     for (const observation of observations) {
         const object = normalizeObject(observation.object || '');
+        if (object === 'ignored_package') continue;
         latestByObject.set(object, {
             present: Boolean(observation.present),
             location: normalizeLocation(observation.location || ''),
@@ -248,7 +383,7 @@ export const runVisionAgent = async (
     1. **Perimeter**: Garage Door (OPEN/CLOSED/AJAR), Front Door (OPEN/CLOSED), Windows (OPEN/CLOSED).
     2. **Hygiene (Pets/Kids)**: Inspect for MUD, DIRT, or WETNESS on paws, legs, belly, face, or clothes.
     3. **Trash/Recycling**: Bins (PRESENT/ABSENT/OVERFLOWING). Are they at the CURB or the HOUSE?
-    4. **Mail/Packages**: Mailbox (OPEN/CLOSED/OVERFLOWING). Packages (PRESENT/ABSENT on porch).
+    4. **Mail Routine**: Mailbox may be off-camera. Track mailbox-check interaction proxy (person visibly checking/interacting with mailbox area).
     5. **Vehicles**: User's Car (IN DRIVEWAY/IN GARAGE/GONE). Is it stationary or moving?
     6. **Safety**: People count. Identity (Kid/Elderly). Posture (STANDING/LYING DOWN/FALLEN).
 
@@ -257,7 +392,7 @@ export const runVisionAgent = async (
 
   const prompt = description 
     ? `Analyze description: "${description}"`
-    : "Analyze image. List critical objects (people, pets, vehicles, packages, doors) and their states.";
+    : "Analyze image. List critical objects (people, pets, vehicles, bins, mailbox-check interaction activity, doors) and their states.";
 
   const parts: any[] = [{ text: prompt }];
   if (imageBase64) {
@@ -379,7 +514,9 @@ export const runMissedItEngine = async (
         * Garage/Door open at night.
         * Kids missing/late < 30 mins.
     - **MEDIUM**: Routine failure requiring action today.
-        * Trash missed, Mail overflow, Muddy dog indoors.
+        * Trash missed, Muddy dog indoors.
+    - **LOW**: Gentle reminders / Minor routine deviations.
+        * Mailbox route not checked for 7 days.
 
     
     TITLES & TONE:
@@ -394,15 +531,21 @@ export const runMissedItEngine = async (
     1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
     2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
     3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
-    4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
+    4. **Escalation**: If kids are late > 30 and <= 60 mins, urgency MUST be CRITICAL. If kids are late > 60 mins, set "NO_ACTION" (assume earlier escalation already sent). Elderly late > 30 mins remains CRITICAL.
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
     6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders. 
     7. **Tool Usage**: If you use a tool, you MUST use the result to generate the final JSON. Do not stop.
     8. **Policy Signals**: Use INPUT_DATA.policy_signals as authoritative structured policy context when present.
     9. **Kids Delay Rule**: If INPUT_DATA.policy_signals.kids.should_alert_missing_arrival is true, decision MUST be "ALERT" with urgency = INPUT_DATA.policy_signals.kids.required_urgency.
+    10. **Kids Suppression Rule**: If INPUT_DATA.policy_signals.kids.suppress_kids_after_one_hour is true, decision MUST be "NO_ACTION".
+    11. **Person-only Policy**: Unknown/unrecognized person presence alone is NOT an alert. Set decision to "NO_ACTION" unless there is explicit door/garage/window breach evidence.
+    12. **Mailbox Proxy Rule**: Mailbox may be off-camera. Use absence of mailbox-check interaction activity over time (context duration) as evidence for weekly low-urgency reminder.
+    13. **Package Scope Rule**: Ignore package/parcel events for current hackathon scope. Do not create package alerts.
 
     COMPLIANCE (NO EXCEPTIONS):
-    - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
+    - If kids are late > 30 and <= 60 minutes, urgency MUST be "critical".
+    - If kids are late > 60 minutes, decision MUST be "NO_ACTION" (assume prior alerts already sent).
+    - If context indicates elderly are late > 30 minutes, urgency MUST be "critical".
     - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
     - If garage/door open during quiet hours, urgency MUST be "high".
     - Do NOT generate alerts if No urgency standards met.
@@ -410,6 +553,9 @@ export const runMissedItEngine = async (
     - These are hard constraints. Do not downgrade urgency below the required level.
     - Ignore allowed 1-hour arrival window for Children and alert when routine is failed.
     - If policy_signals.kids.required_urgency is provided, never downgrade below it.
+    - If policy_signals.kids.suppress_kids_after_one_hour is true, do not emit kids alerts.
+    - Person-only presence (no perimeter breach evidence) MUST be "NO_ACTION".
+    - Package/parcel-only signals MUST be "NO_ACTION".
 
     SELF-CHECK (REQUIRED):
     1) Does any hard constraint apply? If yes, set urgency accordingly.
@@ -530,7 +676,10 @@ export const runMissedItEngine = async (
       try {
           const cleaned = cleanJson(text);
           const parsedResult = JSON.parse(cleaned) as OrchestratorOutput;
-          const result = enforceKidsUrgencyPolicy(parsedResult, kidsPolicySignals);
+          const kidsSuppressedResult = enforceKidsOverSixtyMinuteSuppression(parsedResult, kidsPolicySignals);
+          const kidsEnforcedResult = enforceKidsUrgencyPolicy(kidsSuppressedResult, kidsPolicySignals);
+          const securityFilteredResult = enforceNoPersonOnlySecurityAlerts(kidsEnforcedResult, visionOutput);
+          const result = enforceNoPackageAlerts(securityFilteredResult);
 
           // Add grounding
           const groundingChunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks;

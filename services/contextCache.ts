@@ -33,12 +33,10 @@ export const createOrGetCache = async (
     - **HIGH**: Security breach or urgent attention needed.
         * Garage/Door open at night.
         * Kids missing/late < 30 mins.
-        * Stranger detection.
     - **MEDIUM**: Routine failure requiring action today.
-        * Trash missed, Mail overflow, Muddy dog indoors.
+        * Trash missed, Muddy dog indoors.
     - **LOW**: Gentle reminders / Minor routine deviations.
-        * Package left on porch < 4 hours.
-        * Mail check reminder.
+        * Mailbox not checked for 7 days (mailbox route activity absent).
         * Appliance finished/unused.
     
     TITLES & TONE:
@@ -53,17 +51,26 @@ export const createOrGetCache = async (
     1. **Visuals > Weather**: If a pet looks muddy/wet (even partially), IGNORE "Clear" weather reports.
     2. **Partial matches**: Mud on paws/legs is sufficient to trigger 'rt_muddy_paws'.
     3. **Safety First**: Prioritize garage/door security and kids/elderly safety.
-    4. **Escalation**: If 'time_since_expected' > 30 mins for kids/elderly, urgency MUST be CRITICAL.
+    4. **Escalation**: If kids are late > 30 and <= 60 mins, urgency MUST be CRITICAL. If kids are late > 60 mins, set "NO_ACTION" (assume earlier escalation already sent). Elderly late > 30 mins remains CRITICAL.
     5. **Weather Criticality**: Freezing temps (< 0C) with pets outside is ALWAYS CRITICAL.
     6. **Skip Info**: Do NOT generate alerts for "Info" urgency. If it is just a status update, set decision to "NO_ACTION". "Low" is allowed for gentle reminders.
     7. **Policy Signals**: Use INPUT_DATA.policy_signals as authoritative structured policy context when present.
     8. **Kids Delay Rule**: If INPUT_DATA.policy_signals.kids.should_alert_missing_arrival is true, decision MUST be "ALERT" with urgency = INPUT_DATA.policy_signals.kids.required_urgency.
+    9. **Kids Suppression Rule**: If INPUT_DATA.policy_signals.kids.suppress_kids_after_one_hour is true, decision MUST be "NO_ACTION".
+    9. **Person-only Policy**: Unknown/unrecognized person presence alone is NOT an alert. Set decision to "NO_ACTION" unless there is explicit door/garage/window breach evidence.
+    10. **Mailbox Proxy Rule**: Mailbox may be off-camera. Use absence of mailbox-check interaction activity over time (context duration) as evidence for weekly reminder.
+    11. **Package Scope Rule**: Ignore package/parcel events for current hackathon scope. Do not create package alerts.
 
     COMPLIANCE (NO EXCEPTIONS):
-    - If context indicates kids/elderly are late > 30 minutes, urgency MUST be "critical".
+    - If kids are late > 30 and <= 60 minutes, urgency MUST be "critical".
+    - If kids are late > 60 minutes, decision MUST be "NO_ACTION" (assume prior alerts already sent).
+    - If context indicates elderly are late > 30 minutes, urgency MUST be "critical".
     - If pets are outside and temperature < 0C or extreme heat, urgency MUST be "critical".
     - If garage/door open during quiet hours, urgency MUST be "high".
     - If policy_signals.kids.required_urgency is provided, never downgrade below it.
+    - If policy_signals.kids.suppress_kids_after_one_hour is true, do not emit kids alerts.
+    - Person-only presence (no perimeter breach evidence) MUST be "NO_ACTION".
+    - Package/parcel-only signals MUST be "NO_ACTION".
     - These are hard constraints. Do not downgrade urgency below the required level.
 
     SELF-CHECK (REQUIRED):

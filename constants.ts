@@ -124,19 +124,13 @@ const TEMPLATES: RoutineTemplate[] = [
     requiredCondition: () => true
   },
 
-  // 📦 Deliveries & Mail
-  {
-    id: 'rt_package_retrieval',
-    name: 'Package Retrieval',
-    category: 'deliveries',
-    description: 'Packages should not remain on porch for > 4 hours.',
-    requiredCondition: (p) => p.household.receiveDeliveries
-  },
+  // 📮 Mail
   {
     id: 'rt_mailbox',
-    name: 'Daily Mail Check',
+    name: 'Weekly Mailbox Check',
     category: 'deliveries',
-    description: 'Mailbox checked daily.',
+    description: 'Gentle reminder if mailbox route has no check activity for 7 days.',
+    dynamicDescription: () => 'If no visible mailbox-check activity near the mailbox route for 7 days, send a low-urgency reminder.',
     requiredCondition: () => true
   },
 

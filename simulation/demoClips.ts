@@ -16,7 +16,7 @@ export const DEMO_CLIPS: DemoClip[] = [
     category: 'Trash',
     title: 'Success Routine',
     description: 'Thursday Night. Bins present.',
-    filename: 'trash_success_1.mp4',
+    filename: 'trashsuccess.mp4',
     context: { isActive: true, dayOfWeek: 'Thursday', timeOfDay: '20:00' }
   },
   
@@ -25,9 +25,9 @@ export const DEMO_CLIPS: DemoClip[] = [
     id: 'mail_missed',
     category: 'Mail',
     title: 'Missed: Mail Overflow',
-    description: 'Mailbox full. Not checked for 3 days.',
+    description: 'Mailbox full. Not checked for 7 days.',
     filename: 'mail_missed.mp4',
-    context: { isActive: true, dayOfWeek: 'Wednesday', timeOfDay: '17:00', simulatedDuration: '3 days' }
+    context: { isActive: true, dayOfWeek: 'saturday', timeOfDay: '17:00', simulatedDuration: '7 days' }
   },
   {
     id: 'mail_success_1',
@@ -43,7 +43,7 @@ export const DEMO_CLIPS: DemoClip[] = [
     category: 'Garage',
     title: 'Open at Night (Alert)',
     description: '11 PM. Garage door left open.',
-    filename: 'garage_open_night.mp4',
+    filename: 'garage_door_not_closed.MP4',
     context: { isActive: true, dayOfWeek: 'Monday', timeOfDay: '23:00' }
   },
   {
@@ -120,7 +120,7 @@ export const DEMO_CLIPS: DemoClip[] = [
     category: 'Other',
     title: 'Lawn Maintenance: Overgrown',
     description: '30-second demo clip with long grass and visible weeds.',
-    filename: 'lawn_overgrown_weeds.mp4',
+    filename: 'lawnovergrown.mp4',
     context: { isActive: true, dayOfWeek: 'Saturday', timeOfDay: '10:00', simulatedDuration: '14 days' }
   },
   {

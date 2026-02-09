@@ -123,23 +123,6 @@ export const MOCK_SCENARIOS: Scenario[] = [
   //   }
   // },
   {
-    id: 'package_theft_risk',
-    name: 'Package Left Too Long',
-    description: 'A package has been on the porch for 6 hours. Theft risk.',
-    icon: 'Package',
-    affected_routines: ['rt_package_retrieval'],
-    mockData: {
-      vision: {
-        description:
-          'Front porch view. A large cardboard box with an Amazon logo is sitting near the door. The sun is setting. Timestamp shows package was delivered at 11:00 AM, current time is 5:30 PM.'
-      },
-      context: {
-        time_of_day: '17:30',
-        day_of_week: 'Wednesday'
-      }
-    }
-  },
-  {
     id: 'pet_cold_weather',
     name: 'Pet in Extreme Cold',
     description: 'Dog left outside in freezing temperatures.',
